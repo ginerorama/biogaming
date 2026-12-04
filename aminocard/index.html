@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Clasificador de Aminoácidos</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Tone.js para la generación de audio (efectos y música) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:ital,wght@0,400;0,700;1,400;1,700&family=Press+Start+2P&display=swap');
+
+        :root {
+            --cyan: #a78bfa;
+            --violet: #818cf8;
+            --pink: #f472b6;
+            --indigo: #7c3aed;
+            --ink: #0f172a;
+            --retro: 'Press Start 2P', monospace;
+        }
+
+        html, body { height: 100%; }
+
+        body {
+            font-family: 'Fredoka', 'Inter', sans-serif;
+            background:
+                radial-gradient(circle at 15% 10%, rgba(124, 58, 237, 0.45) 0%, transparent 45%),
+                radial-gradient(circle at 85% 90%, rgba(219, 39, 119, 0.30) 0%, transparent 45%),
+                #120a26;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            overflow: hidden;
+            color: #e2e8f0;
+        }
+
+        /* --- Fondo animado de microorganismos --- */
+        #bg-microbes {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .microbe {
+            position: absolute;
+            border-radius: 999px;
+            opacity: 0.16;
+            animation: drift linear infinite;
+        }
+        @keyframes drift {
+            0%   { transform: translate(0, 0) rotate(0deg); }
+            50%  { transform: translate(var(--mx), var(--my)) rotate(180deg); }
+            100% { transform: translate(0, 0) rotate(360deg); }
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 1200px;
+            height: 95vh;
+            height: 95dvh;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+            gap: 0.75rem;
+            padding: 1rem;
+            position: relative;
+            box-sizing: border-box;
+            z-index: 1;
+        }
+
+        /* --- Barra superior (marcador) --- */
+        #top-bar {
+            position: relative;
+            background: rgba(30, 16, 56, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 -3px 0 rgba(167, 139, 250, 0.6);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 0.9rem;
+            z-index: 50;
+        }
+        .stats { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            padding: 0.3rem 0.8rem;
+            min-width: 88px;
+            transition: border-color 0.2s;
+        }
+        .stat-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+        }
+        .stat-value {
+            display: inline-block;
+            font-family: var(--retro);
+            font-size: 1rem;
+            margin-top: 5px;
+            color: #fff;
+        }
+        #score { color: var(--cyan); text-shadow: 0 0 10px rgba(167, 139, 250, 0.6); }
+        #timer { color: #fde047; text-shadow: 0 0 10px rgba(253, 224, 71, 0.5); }
+        #streak { color: var(--pink); text-shadow: 0 0 10px rgba(244, 114, 182, 0.6); }
+        #max-streak { color: #f0abfc; text-shadow: 0 0 10px rgba(240, 171, 252, 0.6); }
+        #timer-stat.low { border-color: #ef4444; animation: pulseRed 0.6s ease-in-out infinite alternate; }
+        #timer-stat.low #timer { color: #f87171; }
+        @keyframes pulseRed { to { background: rgba(239, 68, 68, 0.25); } }
+        .bump { animation: bump 0.3s ease-out; }
+        @keyframes bump { 50% { transform: scale(1.4); } }
+
+        .controls { display: flex; gap: 0.5rem; align-items: center; }
+
+        /* --- Botones --- */
+        .btn {
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+            user-select: none;
+        }
+        .btn:hover { filter: brightness(1.12); transform: translateY(-2px); }
+        .btn:active { transform: translateY(3px); }
+        .btn-primary {
+            font-family: var(--retro);
+            font-size: 1.05rem;
+            padding: 1.1rem 1rem;
+            border-radius: 999px;
+            background: linear-gradient(135deg, var(--cyan), var(--indigo));
+            box-shadow: 0 5px 0 #4c1d95, 0 0 24px rgba(139, 92, 246, 0.55);
+        }
+        .btn-primary:active { box-shadow: 0 2px 0 #4c1d95, 0 0 24px rgba(139, 92, 246, 0.55); }
+        .btn-secondary {
+            font-size: 1.05rem;
+            padding: 0.6rem 1rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+        }
+        .btn-small {
+            font-size: 0.95rem;
+            padding: 0.4rem 0.9rem;
+            border-radius: 10px;
+            box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+        }
+        .btn-grey { background: #475569; }
+        .btn-red { background: linear-gradient(135deg, #f43f5e, #be123c); }
+        .btn-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            font-size: 1.15rem;
+            line-height: 1;
+        }
+        .btn-icon.off, .btn-secondary.off { opacity: 0.55; }
+
+        /* --- Área de caída: campo de microscopio --- */
+        #drop-area {
+            position: relative;
+            border-radius: 20px;
+            overflow: hidden;
+            touch-action: none;
+            border: 2px solid rgba(167, 139, 250, 0.35);
+            background:
+                radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.5) 100%),
+                linear-gradient(rgba(167, 139, 250, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+                linear-gradient(90deg, rgba(167, 139, 250, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+                radial-gradient(circle at 50% 40%, #2e2a6b 0%, #14123a 70%);
+            box-shadow: inset 0 0 50px rgba(167, 139, 250, 0.15), 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        /* --- Casillas de producto --- */
+        #categories-grid {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+        .category-box {
+            height: 100px;
+            cursor: pointer;
+            transition: transform 0.15s ease-out, box-shadow 0.15s ease-out, filter 0.15s;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 16px;
+            text-align: center;
+            user-select: none;
+            color: #fff;
+            padding: 0.4rem;
+            border: 2px solid rgba(255, 255, 255, 0.35);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 10px 20px rgba(0, 0, 0, 0.35);
+            text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        }
+        .category-box:hover { transform: translateY(-3px); filter: brightness(1.08); }
+        .category-box.drop-hover {
+            transform: translateY(-6px) scale(1.05);
+            filter: brightness(1.2);
+            box-shadow: 0 0 0 4px #fff, 0 0 30px rgba(255, 255, 255, 0.6), 0 10px 20px rgba(0, 0, 0, 0.35);
+        }
+        #Acidos          { background: linear-gradient(160deg, #f87171, #991b1b); }
+        #Basicos         { background: linear-gradient(160deg, #60a5fa, #1e40af); }
+        #PolaresSinCarga { background: linear-gradient(160deg, #4ade80, #166534); }
+        #Aromaticos      { background: linear-gradient(160deg, #c084fc, #6b21a8); }
+        #Alifaticos      { background: linear-gradient(160deg, #facc15, #a16207); }
+
+        .category-name {
+            font-size: 1.15rem;
+            font-weight: 700;
+            line-height: 1.15;
+            word-break: break-word;
+        }
+        .category-emoji {
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1;
+            margin-bottom: 4px;
+            filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.35));
+        }
+
+        /* --- Feedback de las casillas --- */
+        .box-flash-success {
+            box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.95), 0 0 40px rgba(34, 197, 94, 0.8) !important;
+            transform: scale(1.06) !important;
+        }
+        .box-flash-error {
+            box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.95), 0 0 40px rgba(239, 68, 68, 0.8) !important;
+            animation: shake 0.3s;
+        }
+        @keyframes shake {
+            25% { transform: translateX(-6px) rotate(-2deg); }
+            75% { transform: translateX(6px) rotate(2deg); }
+        }
+
+        /* --- Partículas al acertar --- */
+        .particle {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            margin: -5px 0 0 -5px;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 1150;
+            animation: particle 0.7s ease-out forwards;
+        }
+        @keyframes particle {
+            to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; }
+        }
+
+        /* --- Carta del microorganismo (neutra en el juego) --- */
+        .aa-card {
+            position: absolute;
+            width: 120px;
+            height: 160px;
+            background:
+                linear-gradient(#ffffff, #f1f5f9) padding-box,
+                linear-gradient(135deg, var(--cyan), var(--violet), var(--pink)) border-box;
+            border: 3px solid transparent;
+            border-radius: 14px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 18px rgba(167, 139, 250, 0.25);
+            cursor: grab;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            z-index: 10;
+            touch-action: none;
+            animation: cardIn 0.35s ease-out, sway 3.2s ease-in-out 0.35s infinite;
+        }
+        @keyframes cardIn { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
+        @keyframes sway { 0%, 100% { rotate: -2deg; } 50% { rotate: 2deg; } }
+
+        .aa-card.dragging {
+            animation: none;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(244, 114, 182, 0.6);
+            transform: scale(1.1) rotate(2deg);
+            z-index: 1000;
+            cursor: grabbing;
+            transition: none !important;
+        }
+
+        .type-pill {
+            font-size: 0.7rem;
+            font-weight: 700;
+            border-radius: 999px;
+            padding: 2px 8px;
+            white-space: nowrap;
+        }
+        .t-bacteria      { background: #ede9fe; color: #5b21b6; }
+        .t-levadura      { background: #fef3c7; color: #92400e; }
+        .t-hongo         { background: #ffe4e6; color: #9f1239; }
+        .t-cianobacteria { background: #ccfbf1; color: #115e59; }
+
+        .aa-card .name, .aa-reference-card .name {
+            width: 100%;
+            text-align: center;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: #4a5568;
+            border-bottom: 1px solid #4a5568;
+            padding-bottom: 2px;
+        }
+        .aa-card .code, .aa-reference-card .code {
+            font-family: var(--retro);
+            font-size: 1.2rem;
+            line-height: 1;
+            color: #4a5568;
+            padding-bottom: 2px;
+        }
+        .aa-card .structure-svg { width: 84px; height: 84px; padding: 4px; }
+        .aa-reference-card .structure-svg { width: 70px; height: 70px; }
+        .aa-reference-card .ref-name { font-weight: 700; font-size: 0.85rem; color: #0f172a; margin-top: 4px; }
+        .aa-card .aa-fullname i, .aa-reference-card i, .info-menu i { font-style: italic; }
+
+        .aa-card .aa-fullname {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-weight: 700;
+            font-size: 0.95rem;
+            line-height: 1.15;
+            padding: 4px;
+            color: var(--ink);
+            overflow-wrap: break-word;
+            hyphens: manual;
+        }
+
+        /* --- Overlay de inicio / pausa / fin --- */
+        #overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 60;
+            border-radius: 20px;
+            background: radial-gradient(circle at 50% 30%, rgba(76, 29, 149, 0.93), rgba(12, 6, 28, 0.96) 70%);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            overflow-y: auto;
+        }
+        #overlay-main-content {
+            padding: 2rem;
+            width: 100%;
+            max-width: 640px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .title-microbes { margin-bottom: 1rem; }
+        .title-microbes span {
+            display: inline-block;
+            font-size: 2.2rem;
+            margin: 0 0.2rem;
+            animation: hop 1.4s ease-in-out infinite;
+        }
+        .title-microbes span:nth-child(2) { animation-delay: 0.15s; }
+        .title-microbes span:nth-child(3) { animation-delay: 0.3s; }
+        .title-microbes span:nth-child(4) { animation-delay: 0.45s; }
+        .title-microbes span:nth-child(5) { animation-delay: 0.6s; }
+        @keyframes hop { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-12px); } }
+
+        #overlay-title {
+            font-family: var(--retro);
+            font-size: clamp(1.1rem, 3.2vw, 2.1rem);
+            line-height: 1.45;
+            margin-bottom: 1.25rem;
+            background: linear-gradient(90deg, #c4b5fd, #a78bfa, #f472b6);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.55));
+        }
+        #overlay-message {
+            color: #cbd5e1;
+            font-size: 1.15rem;
+            line-height: 1.5;
+            margin-bottom: 1.5rem;
+        }
+        #difficulty-selection {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        #difficulty-selection label { font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.6rem; }
+        #difficulty {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 600;
+            padding: 0.55rem 1.2rem;
+            border-radius: 12px;
+            background: #fff;
+            color: #1e293b;
+            border: 3px solid var(--cyan);
+            box-shadow: 0 0 18px rgba(167, 139, 250, 0.4);
+            cursor: pointer;
+        }
+        .overlay-buttons { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; max-width: 380px; }
+
+        /* --- Mensaje flotante --- */
+        #feedback {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: var(--retro);
+            font-size: 1.1rem;
+            line-height: 1.5;
+            text-align: center;
+            max-width: 90vw;
+            padding: 1rem 1.4rem;
+            border-radius: 14px;
+            border: 3px solid rgba(255, 255, 255, 0.85);
+            color: #fff;
+            text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+            z-index: 1200;
+            pointer-events: none;
+            opacity: 0;
+        }
+        #feedback.good { background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 0 30px rgba(34, 197, 94, 0.7); }
+        #feedback.bad  { background: linear-gradient(135deg, #ef4444, #991b1b); box-shadow: 0 0 30px rgba(239, 68, 68, 0.7); }
+        #feedback.show { animation: fbPop 0.9s ease-out forwards; }
+        @keyframes fbPop {
+            0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+            30%  { transform: translate(-50%, -50%) scale(1); }
+            75%  { opacity: 1; }
+            100% { opacity: 0; transform: translate(-50%, -75%) scale(1); }
+        }
+
+        /* --- Tabla de referencia --- */
+        #reference-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(12, 6, 28, 0.94);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1100;
+            overflow-y: auto;
+            padding: 20px;
+        }
+        #reference-content {
+            background: #f8fafc;
+            color: var(--ink);
+            border-radius: 20px;
+            padding: 2rem;
+            width: 95%;
+            max-width: 1000px;
+            max-height: 95vh;
+            overflow-y: auto;
+            box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.5), 0 20px 50px rgba(0, 0, 0, 0.7);
+            position: relative;
+        }
+        .ref-title {
+            font-family: var(--retro);
+            font-size: 1.05rem;
+            line-height: 1.6;
+            color: #6d28d9;
+            text-align: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 4px solid var(--cyan);
+        }
+        .aa-reference-card {
+            width: 100%;
+            max-width: 180px;
+            min-height: 180px;
+            height: auto;
+            display: flex;
+            flex-direction: column;
+            cursor: default;
+            transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+            border-radius: 12px;
+            position: relative;
+            z-index: 10;
+            margin: 0 auto;
+        }
+        .aa-reference-card:hover {
+            z-index: 100;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+            transform: scale(1.05);
+        }
+        .info-menu {
+            position: absolute;
+            top: 50%;
+            left: 100%;
+            transform: translateY(-50%);
+            margin-left: 10px;
+            padding: 12px;
+            width: 250px;
+            background-color: #1e1b4b;
+            color: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+            z-index: 2000;
+            border: 1px solid var(--violet);
+        }
+        .aa-reference-card:hover .info-menu { opacity: 1; visibility: visible; }
+        .info-menu.flip-left { left: auto; right: 100%; margin-left: 0; margin-right: 10px; }
+        .info-menu strong { color: #ddd6fe; margin-right: 8px; }
+        .info-menu .title { font-weight: 700; font-size: 1rem; margin-bottom: 6px; }
+        .info-menu p { margin: 4px 0; font-size: 0.85rem; line-height: 1.3; }
+        .aa-reference-card .ref-text { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-family: 'Inter', sans-serif; font-weight: 700; font-size: 0.85rem; line-height: 1.2; margin: 6px 0; width: 100%; overflow-wrap: break-word; hyphens: manual; }
+        .aa-reference-card .content {
+            border: 2px solid rgba(15, 23, 42, 0.2);
+            border-radius: 12px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            width: 100%;
+            flex: 1;
+            min-height: 100%;
+        }
+
+        /* --- Pie de página --- */
+        #footer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 3px;
+            text-align: center;
+            font-size: 0.75rem;
+            color: #94a3b8;
+            background: rgba(12, 6, 28, 0.8);
+            border-top: 1px solid rgba(148, 163, 184, 0.2);
+            z-index: 40;
+        }
+
+        /* --- Responsive --- */
+        @media (max-width: 768px) {
+            #game-container {
+                padding: 0.5rem;
+                padding-bottom: 1.8rem;
+                gap: 0.5rem;
+            }
+            #top-bar { padding: 0.35rem 0.5rem; border-radius: 12px; gap: 0.35rem; }
+            .stats { gap: 0.3rem; }
+            .stat { min-width: 0; padding: 0.2rem 0.45rem; border-radius: 9px; }
+            .stat-label { font-size: 0.55rem; }
+            .stat-value { font-size: 0.68rem; margin-top: 3px; }
+            .controls { gap: 0.3rem; }
+            .btn-small { padding: 0.3rem 0.6rem; font-size: 0.78rem; }
+            .btn-icon { width: 32px; height: 32px; font-size: 0.95rem; }
+            #categories-grid { gap: 0.35rem; }
+            .category-box { height: 72px; padding: 0.2rem; border-radius: 12px; }
+            .category-name { font-size: 0.66rem; line-height: 1.1; }
+            .category-emoji { font-size: 1.5rem; }
+            .aa-card { width: 80px; height: 110px; border-width: 2px; padding: 5px; border-radius: 10px; }
+            .aa-card .name { font-size: 0.65rem; }
+            .aa-card .code { font-size: 0.85rem; }
+            .aa-card .structure-svg { width: 52px; height: 52px; padding: 2px; }
+            .type-pill { font-size: 0.52rem; padding: 1px 5px; }
+            .aa-card .type-icon { font-size: 1.5rem; }
+            .aa-card .aa-fullname { font-size: 0.62rem; padding: 2px; }
+            #overlay-main-content { padding: 1.2rem; }
+            #overlay-message { font-size: 0.92rem; margin-bottom: 1rem; }
+            .title-microbes span { font-size: 1.6rem; }
+            .btn-primary { font-size: 0.85rem; padding: 0.9rem; }
+            #feedback { font-size: 0.75rem; padding: 0.7rem 0.9rem; }
+            #footer { font-size: 0.55rem; padding: 2px; }
+
+            #reference-content { padding: 1rem; }
+            .ref-title { font-size: 0.75rem; }
+            .aa-reference-card { max-width: 160px; min-height: 150px; }
+            .aa-reference-card .ref-name { font-size: 0.72rem; }
+            .info-menu {
+                left: 0;
+                top: 100%;
+                transform: none;
+                margin-top: 10px;
+                width: 100%;
+                max-width: none;
+                margin-left: 0;
+                font-size: 0.75rem;
+                padding: 8px 10px;
+            }
+            .info-menu .title { font-size: 0.85rem; margin-bottom: 4px; }
+            .info-menu p { margin: 2px 0; }
+            .info-menu strong { margin-right: 4px; }
+        }
+
+        @media (max-width: 380px) {
+            .stat-label { font-size: 0.48rem; }
+            .stat-value { font-size: 0.58rem; }
+            .category-box { height: 62px; padding: 0.15rem; }
+            .category-name { font-size: 0.56rem; }
+            .category-emoji { font-size: 1.2rem; }
+            .aa-card { width: 68px; height: 95px; }
+            .aa-card .structure-svg { width: 40px; height: 40px; }
+            .aa-card .code { font-size: 0.7rem; }
+            .type-pill { font-size: 0.46rem; }
+            .aa-card .type-icon { font-size: 1.25rem; }
+            .aa-card .aa-fullname { font-size: 0.55rem; }
+            #feedback { font-size: 0.62rem; }
+            .info-menu { font-size: 0.68rem; padding: 6px 8px; }
+            .info-menu .title { font-size: 0.75rem; }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+<!-- Fondo decorativo con microorganismos flotando -->
+<div id="bg-microbes" aria-hidden="true"></div>
+
+<div id="game-container">
+
+    <!-- 1. Marcador, temporizador y botones -->
+    <div id="top-bar">
+        <div class="stats">
+            <div class="stat"><span class="stat-label">⭐ Puntos</span><span id="score" class="stat-value">0</span></div>
+            <div class="stat" id="timer-stat"><span class="stat-label">⏱ Tiempo</span><span id="timer" class="stat-value">30s</span></div>
+            <div class="stat"><span class="stat-label">🔥 Racha</span><span id="streak" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">🏆 Máxima</span><span id="max-streak" class="stat-value">0</span></div>
+        </div>
+        <div class="controls">
+            <button id="music-button" class="btn btn-icon" title="Activar/desactivar música">🎵</button>
+            <button id="pause-button" class="btn btn-small btn-grey" style="display: none;">Pausar</button>
+            <button id="restart-button" class="btn btn-small btn-red" style="display: none;">Reiniciar</button>
+        </div>
+    </div>
+
+    <!-- 2. Área de caída -->
+    <div id="drop-area"></div>
+
+    <!-- 3. Casillas de grupo -->
+    <div id="categories-grid">
+        <div id="Acidos" class="category-box" data-category="Acidos">
+            <span class="category-emoji">⊖</span><span class="category-name">Ácidos</span>
+        </div>
+        <div id="Basicos" class="category-box" data-category="Basicos">
+            <span class="category-emoji">⊕</span><span class="category-name">Básicos</span>
+        </div>
+        <div id="PolaresSinCarga" class="category-box" data-category="PolaresSinCarga">
+            <span class="category-emoji">💧</span><span class="category-name">Polares sin carga</span>
+        </div>
+        <div id="Aromaticos" class="category-box" data-category="Aromaticos">
+            <span class="category-emoji">⬡</span><span class="category-name">Aromáticos</span>
+        </div>
+        <div id="Alifaticos" class="category-box" data-category="Alifaticos">
+            <span class="category-emoji">〰</span><span class="category-name">Alifáticos (apolares)</span>
+        </div>
+    </div>
+
+    <!-- 4. Overlay de inicio / pausa / fin -->
+    <div id="overlay">
+        <div id="overlay-main-content">
+            <div class="title-microbes" aria-hidden="true"><span>🧬</span><span>⚗️</span><span>🧪</span><span>🔬</span><span>💊</span></div>
+            <h1 id="overlay-title">Clasificador de Aminoácidos</h1>
+
+            <p id="overlay-message"></p>
+
+            <div id="difficulty-selection">
+                <label for="difficulty">Selecciona dificultad</label>
+                <select id="difficulty">
+                    <option value="easy">Fácil</option>
+                    <option value="medium">Normal</option>
+                    <option value="hard">Difícil</option>
+                </select>
+            </div>
+
+            <div class="overlay-buttons">
+                <button id="start-button" class="btn btn-primary">¡Comenzar!</button>
+                <button id="reference-button" class="btn btn-secondary">📖 Tabla de Referencia (Ayuda)</button>
+                <button id="music-button-overlay" class="btn btn-secondary">🎵 Música: Sí</button>
+                <a href="../" class="btn btn-secondary" style="text-decoration: none; display: block;">🏠 Volver a BIOGAMING</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Mensaje flotante -->
+    <div id="feedback"></div>
+
+    <!-- 6. Modal de la tabla de referencia -->
+    <div id="reference-overlay" style="display: none;">
+        <div id="reference-content">
+            <h2 class="ref-title">Tabla de Referencia de Aminoácidos</h2>
+            <p class="text-center text-slate-600 mb-8">
+                Pasa el ratón (o toca) sobre cualquier carta para ver sus propiedades bioquímicas detalladas.
+            </p>
+            <div id="amino-acid-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 justify-center">
+                <!-- Cartas de referencia -->
+            </div>
+            <button id="close-reference-button" class="btn btn-red btn-small mt-8 w-full" style="padding: 0.7rem; font-size: 1.1rem; border-radius: 999px;">
+                Cerrar y Volver
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<!-- 7. Pie de página -->
+<div id="footer">
+    <p>AMINOCARD v1.3 J. Giner Lamia con licencia <span class="font-semibold">CC</span> 2026 proyecto BIOGAMING-US</p>
+</div>
+
+<script type="module">
+    // --- Configuración y Datos del Juego ---
+
+    const soundVolume = 0.2;
+    const dbVolume = Tone.gainToDb(soundVolume);
+
+    const GAME_DURATION = 30;
+
+    // DATOS DE AMINOÁCIDOS (Colores pastel ÚNICOS por clase)
+    // Estos colores SÓLO se usan para la Tabla de Referencia.
+    const COLOR_ACIDOS = '#ffb3b3';         // Rojo Pastel
+    const COLOR_BASICOS = '#a3d9ff';        // Azul Pastel
+    const COLOR_POLARES = '#b3ffb3';        // Verde Pastel
+    const COLOR_AROMATICOS = '#e0b3ff';     // Morado Pastel
+    const COLOR_ALIFATICOS = '#ffffcc';     // Amarillo Pastel
+    
+    const AMINO_ACIDS = [
+        // Ácidos
+        { name: 'Aspartato', code: 'D', code3: 'Asp', category: 'Acidos', color: COLOR_ACIDOS, iconType: 'charged_neg', mw: 133.1, pI: 2.77 },
+        { name: 'Glutamato', code: 'E', code3: 'Glu', category: 'Acidos', color: COLOR_ACIDOS, iconType: 'charged_neg', mw: 147.1, pI: 3.22 },
+        // Básicos
+        { name: 'Lisina', code: 'K', code3: 'Lys', category: 'Basicos', color: COLOR_BASICOS, iconType: 'charged_pos', mw: 146.2, pI: 9.74 },
+        { name: 'Arginina', code: 'R', code3: 'Arg', category: 'Basicos', color: COLOR_BASICOS, iconType: 'charged_pos', mw: 174.2, pI: 10.76 },
+        { name: 'Histidina', code: 'H', code3: 'His', category: 'Basicos', color: COLOR_BASICOS, iconType: 'charged_pos', mw: 155.2, pI: 7.59 },
+        // Polares sin Carga
+        { name: 'Serina', code: 'S', code3: 'Ser', category: 'PolaresSinCarga', color: COLOR_POLARES, iconType: 'polar', mw: 105.1, pI: 5.68 },
+        { name: 'Treonina', code: 'T', code3: 'Thr', category: 'PolaresSinCarga', color: COLOR_POLARES, iconType: 'polar', mw: 119.1, pI: 5.64 },
+        { name: 'Cisteína', code: 'C', code3: 'Cys', category: 'PolaresSinCarga', color: COLOR_POLARES, iconType: 'polar', mw: 121.2, pI: 5.07 },
+        { name: 'Asparagina', code: 'N', code3: 'Asn', category: 'PolaresSinCarga', color: COLOR_POLARES, iconType: 'polar', mw: 132.1, pI: 5.41 },
+        { name: 'Glutamina', code: 'Q', code3: 'Gln', category: 'PolaresSinCarga', color: COLOR_POLARES, iconType: 'polar', mw: 146.1, pI: 5.65 },
+        // Aromáticos
+        { name: 'Fenilalanina', code: 'F', code3: 'Phe', category: 'Aromaticos', color: COLOR_AROMATICOS, iconType: 'aromatic', mw: 165.2, pI: 5.48 },
+        { name: 'Tirosina', code: 'Y', code3: 'Tyr', category: 'Aromaticos', color: COLOR_AROMATICOS, iconType: 'aromatic', mw: 181.2, pI: 5.66 },
+        { name: 'Triptófano', code: 'W', code3: 'Trp', category: 'Aromaticos', color: COLOR_AROMATICOS, iconType: 'aromatic', mw: 204.2, pI: 5.89 },
+        // Alifáticos
+        { name: 'Glicina', code: 'G', code3: 'Gly', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 75.1, pI: 6.06 },
+        { name: 'Alanina', code: 'A', code3: 'Ala', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 89.1, pI: 6.00 },
+        { name: 'Valina', code: 'V', code3: 'Val', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 117.1, pI: 5.97 },
+        { name: 'Leucina', code: 'L', code3: 'Leu', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 131.2, pI: 5.98 },
+        { name: 'Isoleucina', code: 'I', code3: 'Ile', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 131.2, pI: 6.02 },
+        { name: 'Prolina', code: 'P', code3: 'Pro', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 115.1, pI: 6.30 }, 
+        { name: 'Metionina', code: 'M', code3: 'Met', category: 'Alifaticos', color: COLOR_ALIFATICOS, iconType: 'aliphatic', mw: 149.2, pI: 5.74 },
+    ];
+
+    // Alias usado por la lógica común de los juegos
+    const ELEMENTS = AMINO_ACIDS;
+
+    const CATEGORY_INFO = {
+        Acidos:          { label: 'Ácidos',                color: COLOR_ACIDOS },
+        Basicos:         { label: 'Básicos',               color: COLOR_BASICOS },
+        PolaresSinCarga: { label: 'Polares sin carga',     color: COLOR_POLARES },
+        Aromaticos:      { label: 'Aromáticos',            color: COLOR_AROMATICOS },
+        Alifaticos:      { label: 'Alifáticos (apolares)', color: COLOR_ALIFATICOS },
+    };
+
+    const NEUTRAL_COLOR = '#4a5568'; // Color de los iconos y textos de las cartas
+
+
+    const INTRO_MESSAGE = 'Clasifica cada aminoácido arrastrándolo a la caja de su grupo según sus propiedades físico-químicas. Ganas 1 punto por acierto, y 1 punto extra por cada múltiplo de 3 que alcances en tu <span class="font-bold text-pink-400">Racha</span>. Pierdes 1 punto si fallas o se cae el aminoácido.';
+
+    // --- Variables del Juego ---
+    let score = 0;
+    let timeLeft = GAME_DURATION;
+    let streak = 0;
+    let currentDifficulty = 'easy';
+    let maxStreak = 0;
+    let gameInterval;
+    let dropInterval;
+    let spawnerInterval;
+    let lastTime = 0;
+    let isGameRunning = false;
+    let isGamePaused = false;
+    let isReferenceOpen = false;
+
+    let lastSpawnPositionX = -1;
+
+    const BASE_DROP_SPEED = 60;
+    let currentDropSpeed = BASE_DROP_SPEED;
+
+    const DIFFICULTY_SETTINGS = {
+        'easy': 1.2,
+        'medium': 1.8,
+        'hard': 2.6
+    };
+
+    let dragState = {
+        isDragging: false,
+        card: null,
+        offsetX: 0,
+        offsetY: 0,
+    };
+
+    // --- Audio: efectos (Tone.js) ---
+    let successSynth;
+    let crashFailSynth;
+    let mismatchSynth;
+
+    function initAudio() {
+        Tone.Destination.volume.value = dbVolume;
+
+        successSynth = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.005, decay: 0.2, sustain: 0.0, release: 0.3 }
+        }).toDestination();
+
+        crashFailSynth = new Tone.FMSynth({
+            harmonicity: 3.0,
+            modulationIndex: 10,
+            envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.2 },
+            modulationEnvelope: { attack: 0.1, decay: 0.2, sustain: 0, release: 0.05 }
+        }).toDestination();
+
+        mismatchSynth = new Tone.Synth({
+            oscillator: { type: "square" },
+            envelope: { attack: 0.01, decay: 0.1, sustain: 0.0, release: 0.2 }
+        }).toDestination();
+    }
+
+    function playSuccessSound() {
+        if (successSynth) {
+            const now = Tone.now();
+            successSynth.triggerAttackRelease("C6", "32n", now);
+            successSynth.triggerAttackRelease("E6", "32n", now + 0.05);
+            successSynth.triggerAttackRelease("G6", "16n", now + 0.1);
+        }
+    }
+
+    function playMismatchSound() {
+        if (mismatchSynth) {
+            const now = Tone.now();
+            mismatchSynth.triggerAttackRelease("D5", "32n", now);
+            mismatchSynth.triggerAttackRelease("C4", "16n", now + 0.1);
+        }
+    }
+
+    function playCrashSound() {
+        if (crashFailSynth) {
+            crashFailSynth.triggerAttackRelease("D4", "0.2");
+        }
+    }
+
+    function playEndJingle() {
+        if (!successSynth) return;
+        const now = Tone.now() + 0.1;
+        ["G5", "E5", "C5", "G5", "C6"].forEach((n, i) => {
+            successSynth.triggerAttackRelease(n, i === 4 ? "8n" : "16n", now + i * 0.12);
+        });
+    }
+
+    // --- Audio: música de fondo chiptune (volumen bajo) ---
+    // Volumen de la música respecto a los efectos (en dB). Más negativo = más bajo.
+    const MUSIC_VOLUME_DB = -12;
+    const MUSIC_BPM = { easy: 128, medium: 142, hard: 156 };
+
+    // Melodía de 8 compases (corcheas). null = silencio.
+    const LEAD_NOTES = [
+        // Frase A: C - Am - F - G
+        "C5", "E5", "G5", "E5", "C6", null, "G5", null,
+        "A4", "C5", "E5", "C5", "A5", null, "E5", null,
+        "F4", "A4", "C5", "A4", "F5", "E5", "D5", "C5",
+        "B4", "D5", "G5", "D5", "B4", null, "G4", null,
+        // Frase B: C - Am - F - G
+        "E5", null, "E5", "G5", "C6", null, "B5", "A5",
+        "A5", null, "E5", null, "C5", "D5", "E5", null,
+        "F5", "E5", "D5", "C5", "A4", null, "C5", "D5",
+        "D5", null, "B4", null, "G4", "A4", "B4", "D5",
+    ];
+    const BASS_ROOTS = [["C3", "C4"], ["A2", "A3"], ["F2", "F3"], ["G2", "G3"]];
+    const BASS_NOTES = [];
+    for (let rep = 0; rep < 2; rep++) {
+        BASS_ROOTS.forEach(([lo, hi]) => BASS_NOTES.push(lo, lo, hi, lo, lo, lo, hi, lo));
+    }
+
+    let musicBus = null;
+    let musicEnabled = true;
+    try { musicEnabled = localStorage.getItem('aminocard-music') !== 'off'; } catch (e) {}
+
+    function initMusic() {
+        musicBus = new Tone.Volume(MUSIC_VOLUME_DB).toDestination();
+        musicBus.mute = !musicEnabled;
+
+        const lead = new Tone.Synth({
+            oscillator: { type: "square" },
+            envelope: { attack: 0.005, decay: 0.1, sustain: 0.25, release: 0.08 },
+            volume: -8
+        }).connect(musicBus);
+
+        const bass = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.005, decay: 0.15, sustain: 0.4, release: 0.1 },
+            volume: -2
+        }).connect(musicBus);
+
+        const hat = new Tone.NoiseSynth({
+            noise: { type: "white" },
+            envelope: { attack: 0.001, decay: 0.04, sustain: 0 },
+            volume: -24
+        }).connect(musicBus);
+
+        new Tone.Sequence((time, note) => {
+            if (note) lead.triggerAttackRelease(note, "16n", time);
+        }, LEAD_NOTES, "8n").start(0);
+
+        new Tone.Sequence((time, note) => {
+            if (note) bass.triggerAttackRelease(note, "16n", time);
+        }, BASS_NOTES, "8n").start(0);
+
+        new Tone.Sequence((time, hit) => {
+            if (hit) hat.triggerAttackRelease("32n", time);
+        }, [0, 1, 0, 1, 0, 1, 0, 1], "8n").start(0);
+    }
+
+    function startMusic() {
+        if (!musicBus) initMusic();
+        Tone.Transport.stop();
+        Tone.Transport.position = 0;
+        Tone.Transport.bpm.value = MUSIC_BPM[currentDifficulty] || 140;
+        Tone.Transport.start("+0.05");
+    }
+    function pauseMusic()  { Tone.Transport.pause(); }
+    function resumeMusic() { Tone.Transport.start("+0.02"); }
+    function stopMusic()   { Tone.Transport.stop(); }
+    function hurryMusic()  {
+        const bpm = MUSIC_BPM[currentDifficulty] || 140;
+        Tone.Transport.bpm.rampTo(bpm * 1.2, 1);
+    }
+
+    function setMusicEnabled(on) {
+        musicEnabled = on;
+        try { localStorage.setItem('aminocard-music', on ? 'on' : 'off'); } catch (e) {}
+        if (musicBus) musicBus.mute = !on;
+        musicButton.textContent = on ? '🎵' : '🔇';
+        musicButton.classList.toggle('off', !on);
+        musicButtonOverlay.textContent = on ? '🎵 Música: Sí' : '🔇 Música: No';
+        musicButtonOverlay.classList.toggle('off', !on);
+    }
+
+    // --- Referencias del DOM ---
+    const dropArea = document.getElementById('drop-area');
+    const scoreDisplay = document.getElementById('score');
+    const timerDisplay = document.getElementById('timer');
+    const timerStat = document.getElementById('timer-stat');
+    const overlay = document.getElementById('overlay');
+    const overlayMainContent = document.getElementById('overlay-main-content');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayMessage = document.getElementById('overlay-message');
+    const startButton = document.getElementById('start-button');
+    const difficultySelect = document.getElementById('difficulty');
+    const categoryBoxes = Array.from(document.querySelectorAll('.category-box'));
+    const feedbackEl = document.getElementById('feedback');
+    const pauseButton = document.getElementById('pause-button');
+    const restartButton = document.getElementById('restart-button');
+    const streakDisplay = document.getElementById('streak');
+    const maxStreakDisplay = document.getElementById('max-streak');
+    const difficultySelectionDiv = document.getElementById('difficulty-selection');
+    const referenceButton = document.getElementById('reference-button');
+    const referenceOverlay = document.getElementById('reference-overlay');
+    const referenceCardsGrid = document.getElementById('amino-acid-cards-grid');
+    const closeReferenceButton = document.getElementById('close-reference-button');
+    const musicButton = document.getElementById('music-button');
+    const musicButtonOverlay = document.getElementById('music-button-overlay');
+
+    // --- Fondo animado ---
+    function buildBackground() {
+        const bg = document.getElementById('bg-microbes');
+        const colors = ['#a78bfa', '#818cf8', '#f472b6', '#c084fc', '#fbbf24', '#60a5fa'];
+        for (let i = 0; i < 16; i++) {
+            const m = document.createElement('div');
+            m.className = 'microbe';
+            const color = colors[i % colors.length];
+            const isRod = Math.random() < 0.5;
+            const w = isRod ? 60 + Math.random() * 70 : 22 + Math.random() * 40;
+            const h = isRod ? 20 + Math.random() * 16 : w;
+            m.style.width = `${w}px`;
+            m.style.height = `${h}px`;
+            m.style.left = `${Math.random() * 100}%`;
+            m.style.top = `${Math.random() * 100}%`;
+            m.style.background = `radial-gradient(circle at 30% 30%, rgba(255,255,255,0.8), ${color} 45%)`;
+            m.style.boxShadow = `0 0 25px ${color}`;
+            m.style.setProperty('--mx', `${(Math.random() - 0.5) * 160}px`);
+            m.style.setProperty('--my', `${(Math.random() - 0.5) * 160}px`);
+            const duration = 22 + Math.random() * 25;
+            m.style.animationDuration = `${duration}s`;
+            m.style.animationDelay = `-${Math.random() * duration}s`;
+            bg.appendChild(m);
+        }
+    }
+
+    // --- Funciones de Utilidad y UI ---
+
+    function showFeedback(text, isPositive) {
+        feedbackEl.textContent = text;
+        feedbackEl.className = '';
+        void feedbackEl.offsetWidth; // reinicia la animación
+        feedbackEl.className = `show ${isPositive ? 'good' : 'bad'}`;
+    }
+
+    function bump(el) {
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+    }
+
+    function flashBox(box, isPositive) {
+        const className = isPositive ? 'box-flash-success' : 'box-flash-error';
+        box.classList.add(className);
+        setTimeout(() => box.classList.remove(className), 300);
+    }
+
+    function burst(box, color) {
+        const r = box.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        for (let i = 0; i < 14; i++) {
+            const p = document.createElement('div');
+            p.className = 'particle';
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 40 + Math.random() * 70;
+            p.style.left = `${cx}px`;
+            p.style.top = `${cy}px`;
+            p.style.background = i % 3 === 0 ? '#ffffff' : color;
+            p.style.boxShadow = `0 0 8px ${color}`;
+            p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+            p.style.setProperty('--dy', `${Math.sin(angle) * dist - 30}px`);
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 750);
+        }
+    }
+
+    /**
+     * Genera un SVG simple basado en el tipo de aminoácido usando un color neutro.
+     */
+    function getAminoAcidSVG(iconType) {
+        // Usa un color neutro para los gráficos
+        const color = NEUTRAL_COLOR;
+        const baseStyle = `fill:none; stroke:${color}; stroke-width:4; stroke-linecap:round; stroke-linejoin:round;`;
+        let svgContent = '';
+
+        switch (iconType) {
+            case 'charged_neg':
+                svgContent = `<circle cx="50" cy="50" r="40" style="${baseStyle}"/>
+                              <line x1="30" y1="50" x2="70" y2="50" style="stroke:${color}; stroke-width:6;"/>`;
+                break;
+            case 'charged_pos':
+                svgContent = `<circle cx="50" cy="50" r="40" style="${baseStyle}"/>
+                              <line x1="30" y1="50" x2="70" y2="50" style="stroke:${color}; stroke-width:6;"/>
+                              <line x1="50" y1="30" x2="50" y2="70" style="stroke:${color}; stroke-width:6;"/>`;
+                break;
+            case 'polar':
+                svgContent = `<polygon points="50,10 90,90 10,90" style="${baseStyle}"/>
+                              <line x1="50" y1="10" x2="50" y2="90" style="stroke:${color}; stroke-width:2;"/>`;
+                break;
+            case 'aromatic':
+                svgContent = `<polygon points="50,10 90,30 90,70 50,90 10,70 10,30" style="${baseStyle}"/>
+                              <circle cx="50" cy="50" r="15" style="fill:${color}40; stroke:${color}; stroke-width:2;"/>`;
+                break;
+            case 'aliphatic':
+            default:
+                svgContent = `<polyline points="20,80 40,40 60,80 80,40" style="${baseStyle}"/>`;
+                break;
+        }
+
+        return `<svg viewBox="0 0 100 100" class="structure-svg">${svgContent}</svg>`;
+    }
+
+    // Carta para el JUEGO (fondo neutro: no revela el grupo)
+    function createAminoAcidCard(aminoAcid) {
+        const card = document.createElement('div');
+        card.className = 'aa-card';
+        card.setAttribute('data-category', aminoAcid.category);
+        card.style.top = '0px';
+
+        // En Fácil se muestra el icono del grupo; en Normal/Difícil, el nombre completo.
+        const middleContent = (currentDifficulty === 'easy')
+            ? getAminoAcidSVG(aminoAcid.iconType)
+            : `<div class="aa-fullname">${aminoAcid.name}</div>`;
+
+        card.innerHTML = `
+            <div class="name">${aminoAcid.code3}</div>
+            ${middleContent}
+            <div class="code">${aminoAcid.code}</div>
+        `;
+
+        card.addEventListener('mousedown', startDrag);
+        card.addEventListener('touchstart', startDrag);
+
+        return card;
+    }
+
+    // Carta para la REFERENCIA (sí lleva color)
+    function createReferenceCard(aminoAcid) {
+        const cardWrapper = document.createElement('div');
+        cardWrapper.className = 'aa-reference-card';
+        cardWrapper.style.backgroundColor = aminoAcid.color;
+
+        const cat = CATEGORY_INFO[aminoAcid.category];
+
+        const menuContent = `
+            <div class="title">${aminoAcid.name}</div>
+            <p><strong>Categoría:</strong> <span class="value">${cat.label}</span></p>
+            <p><strong>Peso Molecular:</strong> <span class="value">${aminoAcid.mw.toFixed(1)} g/mol</span></p>
+            <p><strong>Punto Isoeléctrico (pI):</strong> <span class="value">${aminoAcid.pI.toFixed(2)}</span></p>
+            <p><strong>Código (3 Letras):</strong> <span class="value">${aminoAcid.code3}</span></p>
+            <p><strong>Código (1 Letra):</strong> <span class="value">${aminoAcid.code}</span></p>
+        `;
+
+        cardWrapper.innerHTML = `
+            <div class="content">
+                <div class="name">${aminoAcid.code3}</div>
+                <div class="ref-name">${aminoAcid.name}</div>
+                ${getAminoAcidSVG(aminoAcid.iconType)}
+                <div class="code">${aminoAcid.code}</div>
+            </div>
+            <div class="info-menu">
+                ${menuContent}
+            </div>
+        `;
+
+        cardWrapper.addEventListener('mouseenter', () => {
+            const menu = cardWrapper.querySelector('.info-menu');
+            if (!menu) return;
+
+            if (window.innerWidth <= 768) {
+                menu.classList.remove('flip-left');
+                return;
+            }
+
+            // El límite es el recuadro de la tabla (recorta lo que sobresale), no la ventana.
+            const container = document.getElementById('reference-content');
+            const limitRight = container ? container.getBoundingClientRect().right : window.innerWidth;
+            const cardRect = cardWrapper.getBoundingClientRect();
+            const menuWidth = menu.offsetWidth || 250;
+            const wouldOverflow = (cardRect.right + 10 + menuWidth) > limitRight;
+            menu.classList.toggle('flip-left', wouldOverflow);
+        });
+
+        return cardWrapper;
+    }
+
+    function buildReferenceTable() {
+        if (referenceCardsGrid.children.length === 0) {
+            ELEMENTS.forEach(el => referenceCardsGrid.appendChild(createReferenceCard(el)));
+        }
+    }
+
+    // --- Lógica del Juego ---
+
+    function spawnAminoAcid() {
+        if (!isGameRunning || isGamePaused) return;
+
+        const element = ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
+        const newCard = createAminoAcidCard(element);
+        // Se añade primero para medir su ancho REAL (cambia con el CSS responsive).
+        dropArea.appendChild(newCard);
+        const cardWidth = newCard.offsetWidth || 150;
+        const minOffset = 20;
+        const maxLeft = Math.max(0, dropArea.clientWidth - cardWidth);
+
+        let newX;
+
+        if (lastSpawnPositionX === -1) {
+            newX = Math.random() * maxLeft;
+        } else {
+            const forbiddenStart = Math.max(0, lastSpawnPositionX - cardWidth - minOffset);
+            const forbiddenEnd = Math.min(maxLeft, lastSpawnPositionX + cardWidth + minOffset);
+
+            const range1Size = forbiddenStart;
+            const range2Start = forbiddenEnd;
+            const range2Size = Math.max(0, maxLeft - range2Start);
+            const totalAvailableSpace = range1Size + range2Size;
+
+            if (totalAvailableSpace > 0) {
+                const randomPoint = Math.random() * totalAvailableSpace;
+                newX = randomPoint < range1Size ? randomPoint : range2Start + (randomPoint - range1Size);
+            } else {
+                newX = Math.random() * maxLeft;
+            }
+        }
+
+        newX = Math.max(0, Math.min(newX, maxLeft));
+        newCard.style.left = `${newX}px`;
+        lastSpawnPositionX = newX;
+    }
+
+    function checkCardDrop(card) {
+        const cardY = parseFloat(card.style.top);
+        const hitZone = dropArea.clientHeight - card.clientHeight;
+
+        if (cardY >= hitZone) {
+            updateScore(false, '¡Se cayó!');
+            card.remove();
+            return true;
+        }
+        return false;
+    }
+
+    function updateScore(success, feedbackText) {
+        const BASE_POINTS = 1;
+
+        if (success) {
+            streak++;
+            maxStreak = Math.max(maxStreak, streak);
+            maxStreakDisplay.textContent = maxStreak;
+
+            const streakBonus = Math.floor(streak / 3);
+            const pointsEarned = BASE_POINTS + streakBonus;
+            score += pointsEarned;
+
+            const bonusText = streakBonus > 0 ? ` (+${streakBonus} Bonus)` : ``;
+            showFeedback(`+${pointsEarned} ¡Correcto!${bonusText}`, true);
+            playSuccessSound();
+        } else {
+            streak = 0;
+            score = Math.max(0, score - 1);
+            showFeedback(`-1 (${feedbackText})`, false);
+
+            if (feedbackText === '¡Se cayó!') {
+                playCrashSound();
+            } else {
+                playMismatchSound();
+            }
+        }
+
+        scoreDisplay.textContent = score;
+        streakDisplay.textContent = streak;
+        bump(scoreDisplay);
+        bump(streakDisplay);
+    }
+
+    function updateGame(timestamp) {
+        if (!isGameRunning || isGamePaused || isReferenceOpen) {
+            lastTime = timestamp;
+            dropInterval = requestAnimationFrame(updateGame);
+            return;
+        }
+
+        const deltaTime = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        dropArea.querySelectorAll('.aa-card:not(.dragging)').forEach(card => {
+            const currentY = parseFloat(card.style.top);
+            card.style.top = `${currentY + currentDropSpeed * deltaTime}px`;
+            checkCardDrop(card);
+        });
+
+        dropInterval = requestAnimationFrame(updateGame);
+    }
+
+    // --- Arrastrar y soltar ---
+
+    function getPointerPosition(e) {
+        if (e.touches && e.touches.length) {
+            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
+    }
+
+    function startDrag(e) {
+        if (!isGameRunning || isGamePaused || isReferenceOpen) return;
+        e.preventDefault();
+
+        const card = e.currentTarget;
+        if (dragState.isDragging) return;
+
+        const pos = getPointerPosition(e);
+        const rect = card.getBoundingClientRect();
+
+        dragState.isDragging = true;
+        dragState.card = card;
+        dragState.offsetX = pos.x - rect.left;
+        dragState.offsetY = pos.y - rect.top;
+        dragState.pointerX = pos.x;
+        dragState.pointerY = pos.y;
+
+        card.classList.add('dragging');
+        card.style.position = 'fixed';
+        card.style.left = `${pos.x - dragState.offsetX}px`;
+        card.style.top = `${pos.y - dragState.offsetY}px`;
+
+        document.addEventListener('mousemove', onDrag);
+        document.addEventListener('touchmove', onDrag, { passive: false });
+        document.addEventListener('mouseup', endDrag);
+        document.addEventListener('touchend', endDrag);
+    }
+
+    function onDrag(e) {
+        if (!dragState.isDragging || !dragState.card) return;
+        e.preventDefault();
+
+        const card = dragState.card;
+        const pos = getPointerPosition(e);
+
+        dragState.pointerX = pos.x;
+        dragState.pointerY = pos.y;
+
+        card.style.left = `${pos.x - dragState.offsetX}px`;
+        card.style.top = `${pos.y - dragState.offsetY}px`;
+
+        // Resalta la casilla que hay bajo el puntero
+        const target = checkDropTarget(card);
+        categoryBoxes.forEach(b => b.classList.toggle('drop-hover', b === target));
+    }
+
+    function endDrag() {
+        if (!dragState.isDragging || !dragState.card) return;
+
+        const card = dragState.card;
+        const targetBox = checkDropTarget(card);
+        categoryBoxes.forEach(b => b.classList.remove('drop-hover'));
+
+        card.classList.remove('dragging');
+        card.style.position = 'absolute';
+
+        document.removeEventListener('mousemove', onDrag);
+        document.removeEventListener('touchmove', onDrag);
+        document.removeEventListener('mouseup', endDrag);
+        document.removeEventListener('touchend', endDrag);
+
+        if (targetBox) {
+            const correctCategory = card.getAttribute('data-category');
+            const droppedCategory = targetBox.getAttribute('data-category');
+
+            if (correctCategory === droppedCategory) {
+                updateScore(true, 'Clasificado');
+                flashBox(targetBox, true);
+                burst(targetBox, CATEGORY_INFO[correctCategory].color);
+            } else {
+                updateScore(false, `Error. Era ${CATEGORY_INFO[correctCategory].label}`);
+                flashBox(targetBox, false);
+            }
+            card.remove();
+        } else {
+            const dropAreaRect = dropArea.getBoundingClientRect();
+            card.style.left = `${parseFloat(card.style.left) - dropAreaRect.left}px`;
+            card.style.top = `${parseFloat(card.style.top) - dropAreaRect.top}px`;
+            checkCardDrop(card);
+        }
+
+        dragState.isDragging = false;
+        dragState.card = null;
+    }
+
+    function checkDropTarget(card) {
+        const x = dragState.pointerX;
+        const y = dragState.pointerY;
+        if (x === undefined || y === undefined) return null;
+
+        // Se "mira a través" de la carta para saber qué casilla hay bajo el puntero.
+        const previousPointerEvents = card.style.pointerEvents;
+        card.style.pointerEvents = 'none';
+        const elementBelow = document.elementFromPoint(x, y);
+        card.style.pointerEvents = previousPointerEvents;
+
+        return elementBelow ? elementBelow.closest('.category-box') : null;
+    }
+
+    // --- Control del juego ---
+
+    function resetGame() {
+        score = 0;
+        timeLeft = GAME_DURATION;
+        streak = 0;
+        maxStreak = 0;
+        isGameRunning = false;
+        isGamePaused = false;
+        lastSpawnPositionX = -1;
+        currentDropSpeed = BASE_DROP_SPEED;
+
+        scoreDisplay.textContent = '0';
+        timerDisplay.textContent = `${GAME_DURATION}s`;
+        timerStat.classList.remove('low');
+        streakDisplay.textContent = '0';
+        maxStreakDisplay.textContent = '0';
+        dropArea.innerHTML = '';
+
+        overlayMainContent.style.display = 'flex';
+        overlay.style.display = 'flex';
+
+        overlayTitle.textContent = 'Clasificador de Aminoácidos';
+        overlayMessage.innerHTML = INTRO_MESSAGE;
+        startButton.textContent = '¡Comenzar!';
+        pauseButton.textContent = 'Pausar';
+
+        difficultySelectionDiv.style.display = 'flex';
+        referenceButton.style.display = 'block';
+
+        pauseButton.style.display = 'none';
+        restartButton.style.display = 'none';
+
+        if (gameInterval) clearInterval(gameInterval);
+        if (dropInterval) cancelAnimationFrame(dropInterval);
+        if (spawnerInterval) clearInterval(spawnerInterval);
+        if (musicBus) stopMusic();
+    }
+
+    function startGame() {
+        resetGame();
+
+        if (Tone.context.state !== 'running') {
+            Tone.start();
+        }
+        if (!successSynth) {
+            initAudio();
+        }
+
+        currentDifficulty = difficultySelect.value;
+        currentDropSpeed = BASE_DROP_SPEED * DIFFICULTY_SETTINGS[currentDifficulty];
+
+        isGameRunning = true;
+        overlay.style.display = 'none';
+        pauseButton.style.display = 'block';
+        restartButton.style.display = 'block';
+
+        difficultySelectionDiv.style.display = 'none';
+        referenceButton.style.display = 'none';
+
+        startMusic();
+
+        gameInterval = setInterval(() => {
+            if (!isGamePaused) {
+                timeLeft--;
+                timerDisplay.textContent = `${timeLeft}s`;
+                timerStat.classList.toggle('low', timeLeft <= 10);
+                if (timeLeft === 10) hurryMusic();
+
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }
+        }, 1000);
+
+        spawnAminoAcid();
+        spawnerInterval = setInterval(() => {
+            if (!isGamePaused) spawnAminoAcid();
+        }, 2000);
+
+        lastTime = performance.now();
+        dropInterval = requestAnimationFrame(updateGame);
+    }
+
+    function endGame() {
+        if (!isGameRunning) return;
+
+        isGameRunning = false;
+        if (gameInterval) clearInterval(gameInterval);
+        if (dropInterval) cancelAnimationFrame(dropInterval);
+        if (spawnerInterval) clearInterval(spawnerInterval);
+        stopMusic();
+        playEndJingle();
+        timerStat.classList.remove('low');
+
+        overlayTitle.textContent = '¡Juego Terminado!';
+        overlayMessage.innerHTML = `Tu puntuación final es: <span class="text-violet-300 font-bold">${score}</span> puntos.<br>La racha máxima alcanzada fue de <span class="text-pink-300 font-bold">${maxStreak}</span> aciertos.`;
+        startButton.textContent = 'Jugar de Nuevo';
+
+        overlayMainContent.style.display = 'flex';
+        overlay.style.display = 'flex';
+
+        pauseButton.style.display = 'none';
+        difficultySelectionDiv.style.display = 'flex';
+        referenceButton.style.display = 'block';
+    }
+
+    function togglePause() {
+        if (!isGameRunning) return;
+
+        isGamePaused = !isGamePaused;
+
+        if (isGamePaused) {
+            pauseMusic();
+            pauseButton.textContent = 'Reanudar';
+            overlayTitle.textContent = 'Juego Pausado';
+            overlayMessage.textContent = 'Haz clic en Reanudar para continuar la clasificación.';
+            startButton.textContent = 'Reanudar';
+
+            overlayMainContent.style.display = 'flex';
+            overlay.style.display = 'flex';
+
+            difficultySelectionDiv.style.display = 'none';
+            referenceButton.style.display = 'block';
+        } else {
+            resumeMusic();
+            pauseButton.textContent = 'Pausar';
+            overlay.style.display = 'none';
+            lastTime = performance.now();
+            if (!dropInterval) {
+                dropInterval = requestAnimationFrame(updateGame);
+            }
+        }
+    }
+
+    // --- Modal de referencia ---
+
+    function showReferenceModal() {
+        buildReferenceTable();
+        isReferenceOpen = true;
+        overlay.style.display = 'none';
+        referenceOverlay.style.display = 'flex';
+        if (isGameRunning && !isGamePaused) {
+            togglePause();
+        }
+    }
+
+    function hideReferenceModal() {
+        isReferenceOpen = false;
+        referenceOverlay.style.display = 'none';
+        overlay.style.display = 'flex';
+    }
+
+    // --- Eventos ---
+
+    startButton.addEventListener('click', () => {
+        if (isGameRunning && isGamePaused) {
+            togglePause();
+        } else {
+            startGame();
+        }
+    });
+
+    pauseButton.addEventListener('click', togglePause);
+    restartButton.addEventListener('click', resetGame);
+    referenceButton.addEventListener('click', showReferenceModal);
+    closeReferenceButton.addEventListener('click', hideReferenceModal);
+    musicButton.addEventListener('click', () => setMusicEnabled(!musicEnabled));
+    musicButtonOverlay.addEventListener('click', () => setMusicEnabled(!musicEnabled));
+
+    // Inicialización
+    buildBackground();
+    setMusicEnabled(musicEnabled);
+    resetGame();
+
+</script>
+</body>
+</html>

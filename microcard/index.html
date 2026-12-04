@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Clasificador de Microorganismos</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Carga de Tone.js para la generación de audio (efectos y música) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Inter:ital,wght@0,400;0,700;1,400;1,700&family=Press+Start+2P&display=swap');
+
+        :root {
+            --cyan: #22d3ee;
+            --violet: #a78bfa;
+            --pink: #f472b6;
+            --indigo: #6366f1;
+            --ink: #0f172a;
+            --retro: 'Press Start 2P', monospace;
+        }
+
+        html, body { height: 100%; }
+
+        body {
+            font-family: 'Fredoka', 'Inter', sans-serif;
+            background:
+                radial-gradient(circle at 15% 10%, rgba(79, 70, 229, 0.45) 0%, transparent 45%),
+                radial-gradient(circle at 85% 90%, rgba(13, 148, 136, 0.40) 0%, transparent 45%),
+                #0b1026;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            overflow: hidden;
+            color: #e2e8f0;
+        }
+
+        /* --- Fondo animado de microorganismos --- */
+        #bg-microbes {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .microbe {
+            position: absolute;
+            border-radius: 999px;
+            opacity: 0.16;
+            animation: drift linear infinite;
+        }
+        @keyframes drift {
+            0%   { transform: translate(0, 0) rotate(0deg); }
+            50%  { transform: translate(var(--mx), var(--my)) rotate(180deg); }
+            100% { transform: translate(0, 0) rotate(360deg); }
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 1200px;
+            height: 95vh;
+            height: 95dvh;
+            display: grid;
+            grid-template-rows: auto 1fr auto;
+            gap: 0.75rem;
+            padding: 1rem;
+            position: relative;
+            box-sizing: border-box;
+            z-index: 1;
+        }
+
+        /* --- Barra superior (marcador) --- */
+        #top-bar {
+            position: relative;
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 16px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), inset 0 -3px 0 rgba(34, 211, 238, 0.6);
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 0.9rem;
+            z-index: 50;
+        }
+        .stats { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            padding: 0.3rem 0.8rem;
+            min-width: 88px;
+            transition: border-color 0.2s;
+        }
+        .stat-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            white-space: nowrap;
+        }
+        .stat-value {
+            display: inline-block;
+            font-family: var(--retro);
+            font-size: 1rem;
+            margin-top: 5px;
+            color: #fff;
+        }
+        #score { color: var(--cyan); text-shadow: 0 0 10px rgba(34, 211, 238, 0.6); }
+        #timer { color: #fde047; text-shadow: 0 0 10px rgba(253, 224, 71, 0.5); }
+        #streak { color: var(--pink); text-shadow: 0 0 10px rgba(244, 114, 182, 0.6); }
+        #max-streak { color: var(--violet); text-shadow: 0 0 10px rgba(167, 139, 250, 0.6); }
+        #timer-stat.low { border-color: #ef4444; animation: pulseRed 0.6s ease-in-out infinite alternate; }
+        #timer-stat.low #timer { color: #f87171; }
+        @keyframes pulseRed { to { background: rgba(239, 68, 68, 0.25); } }
+        .bump { animation: bump 0.3s ease-out; }
+        @keyframes bump { 50% { transform: scale(1.4); } }
+
+        .controls { display: flex; gap: 0.5rem; align-items: center; }
+
+        /* --- Botones --- */
+        .btn {
+            font-family: 'Fredoka', sans-serif;
+            font-weight: 700;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            transition: transform 0.12s, box-shadow 0.12s, filter 0.12s;
+            user-select: none;
+        }
+        .btn:hover { filter: brightness(1.12); transform: translateY(-2px); }
+        .btn:active { transform: translateY(3px); }
+        .btn-primary {
+            font-family: var(--retro);
+            font-size: 1.05rem;
+            padding: 1.1rem 1rem;
+            border-radius: 999px;
+            background: linear-gradient(135deg, var(--cyan), var(--indigo));
+            box-shadow: 0 5px 0 #3730a3, 0 0 24px rgba(99, 102, 241, 0.55);
+        }
+        .btn-primary:active { box-shadow: 0 2px 0 #3730a3, 0 0 24px rgba(99, 102, 241, 0.55); }
+        .btn-secondary {
+            font-size: 1.05rem;
+            padding: 0.6rem 1rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+        }
+        .btn-small {
+            font-size: 0.95rem;
+            padding: 0.4rem 0.9rem;
+            border-radius: 10px;
+            box-shadow: 0 3px 0 rgba(0, 0, 0, 0.4);
+        }
+        .btn-grey { background: #475569; }
+        .btn-red { background: linear-gradient(135deg, #f43f5e, #be123c); }
+        .btn-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            font-size: 1.15rem;
+            line-height: 1;
+        }
+        .btn-icon.off, .btn-secondary.off { opacity: 0.55; }
+
+        /* --- Área de caída: campo de microscopio --- */
+        #drop-area {
+            position: relative;
+            border-radius: 20px;
+            overflow: hidden;
+            touch-action: none;
+            border: 2px solid rgba(34, 211, 238, 0.35);
+            background:
+                radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.5) 100%),
+                linear-gradient(rgba(34, 211, 238, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+                linear-gradient(90deg, rgba(34, 211, 238, 0.07) 1px, transparent 1px) 0 0 / 32px 32px,
+                radial-gradient(circle at 50% 40%, #13325e 0%, #0a1630 70%);
+            box-shadow: inset 0 0 50px rgba(34, 211, 238, 0.15), 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        /* --- Casillas de producto --- */
+        #categories-grid {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+        .category-box {
+            height: 100px;
+            cursor: pointer;
+            transition: transform 0.15s ease-out, box-shadow 0.15s ease-out, filter 0.15s;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            border-radius: 16px;
+            text-align: center;
+            user-select: none;
+            color: #fff;
+            padding: 0.4rem;
+            border: 2px solid rgba(255, 255, 255, 0.35);
+            box-shadow: 0 6px 0 rgba(0, 0, 0, 0.35), inset 0 2px 0 rgba(255, 255, 255, 0.35), 0 10px 20px rgba(0, 0, 0, 0.35);
+            text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+        }
+        .category-box:hover { transform: translateY(-3px); filter: brightness(1.08); }
+        .category-box.drop-hover {
+            transform: translateY(-6px) scale(1.05);
+            filter: brightness(1.2);
+            box-shadow: 0 0 0 4px #fff, 0 0 30px rgba(255, 255, 255, 0.6), 0 10px 20px rgba(0, 0, 0, 0.35);
+        }
+        #Lacteos   { background: linear-gradient(160deg, #38bdf8, #0369a1); }
+        #Cerveza   { background: linear-gradient(160deg, #fbbf24, #c2410c); }
+        #Vino      { background: linear-gradient(160deg, #e11d48, #6b0f2a); }
+        #Aceitunas { background: linear-gradient(160deg, #a3e635, #3f6212); }
+        #Proteina  { background: linear-gradient(160deg, #2dd4bf, #0f5f59); }
+
+        .category-name {
+            font-size: 1.15rem;
+            font-weight: 700;
+            line-height: 1.15;
+            word-break: break-word;
+        }
+        .category-emoji {
+            font-size: 2rem;
+            line-height: 1;
+            margin-bottom: 4px;
+            filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.35));
+        }
+
+        /* --- Feedback de las casillas --- */
+        .box-flash-success {
+            box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.95), 0 0 40px rgba(34, 197, 94, 0.8) !important;
+            transform: scale(1.06) !important;
+        }
+        .box-flash-error {
+            box-shadow: 0 0 0 6px rgba(239, 68, 68, 0.95), 0 0 40px rgba(239, 68, 68, 0.8) !important;
+            animation: shake 0.3s;
+        }
+        @keyframes shake {
+            25% { transform: translateX(-6px) rotate(-2deg); }
+            75% { transform: translateX(6px) rotate(2deg); }
+        }
+
+        /* --- Partículas al acertar --- */
+        .particle {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            margin: -5px 0 0 -5px;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 1150;
+            animation: particle 0.7s ease-out forwards;
+        }
+        @keyframes particle {
+            to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; }
+        }
+
+        /* --- Carta del microorganismo (neutra en el juego) --- */
+        .aa-card {
+            position: absolute;
+            width: 150px;
+            height: 165px;
+            background:
+                linear-gradient(#ffffff, #f1f5f9) padding-box,
+                linear-gradient(135deg, var(--cyan), var(--violet), var(--pink)) border-box;
+            border: 3px solid transparent;
+            border-radius: 14px;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45), 0 0 18px rgba(34, 211, 238, 0.25);
+            cursor: grab;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            z-index: 10;
+            touch-action: none;
+            animation: cardIn 0.35s ease-out, sway 3.2s ease-in-out 0.35s infinite;
+        }
+        @keyframes cardIn { from { opacity: 0; scale: 0.6; } to { opacity: 1; scale: 1; } }
+        @keyframes sway { 0%, 100% { rotate: -2deg; } 50% { rotate: 2deg; } }
+
+        .aa-card.dragging {
+            animation: none;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(244, 114, 182, 0.6);
+            transform: scale(1.1) rotate(2deg);
+            z-index: 1000;
+            cursor: grabbing;
+            transition: none !important;
+        }
+
+        .type-pill {
+            font-size: 0.7rem;
+            font-weight: 700;
+            border-radius: 999px;
+            padding: 2px 8px;
+            white-space: nowrap;
+        }
+        .t-bacteria      { background: #ede9fe; color: #5b21b6; }
+        .t-levadura      { background: #fef3c7; color: #92400e; }
+        .t-hongo         { background: #ffe4e6; color: #9f1239; }
+        .t-cianobacteria { background: #ccfbf1; color: #115e59; }
+
+        .aa-card .type-icon { font-size: 2.2rem; line-height: 1; }
+        .aa-card .aa-fullname i, .aa-reference-card i, .info-menu i { font-style: italic; }
+
+        .aa-card .aa-fullname {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-family: 'Inter', sans-serif;
+            font-weight: 700;
+            font-size: 0.9rem;
+            line-height: 1.15;
+            padding: 4px;
+            color: var(--ink);
+            overflow-wrap: break-word;
+            hyphens: manual;
+        }
+
+        /* --- Overlay de inicio / pausa / fin --- */
+        #overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 60;
+            border-radius: 20px;
+            background: radial-gradient(circle at 50% 30%, rgba(49, 46, 129, 0.93), rgba(2, 6, 23, 0.96) 70%);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            overflow-y: auto;
+        }
+        #overlay-main-content {
+            padding: 2rem;
+            width: 100%;
+            max-width: 640px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .title-microbes { margin-bottom: 1rem; }
+        .title-microbes span {
+            display: inline-block;
+            font-size: 2.2rem;
+            margin: 0 0.2rem;
+            animation: hop 1.4s ease-in-out infinite;
+        }
+        .title-microbes span:nth-child(2) { animation-delay: 0.15s; }
+        .title-microbes span:nth-child(3) { animation-delay: 0.3s; }
+        .title-microbes span:nth-child(4) { animation-delay: 0.45s; }
+        .title-microbes span:nth-child(5) { animation-delay: 0.6s; }
+        @keyframes hop { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-12px); } }
+
+        #overlay-title {
+            font-family: var(--retro);
+            font-size: clamp(1.1rem, 3.2vw, 2.1rem);
+            line-height: 1.45;
+            margin-bottom: 1.25rem;
+            background: linear-gradient(90deg, var(--cyan), var(--violet), var(--pink));
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            filter: drop-shadow(3px 3px 0 rgba(0, 0, 0, 0.55));
+        }
+        #overlay-message {
+            color: #cbd5e1;
+            font-size: 1.15rem;
+            line-height: 1.5;
+            margin-bottom: 1.5rem;
+        }
+        #difficulty-selection {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+        #difficulty-selection label { font-size: 1.15rem; font-weight: 700; color: #fff; margin-bottom: 0.6rem; }
+        #difficulty {
+            font-family: 'Fredoka', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 600;
+            padding: 0.55rem 1.2rem;
+            border-radius: 12px;
+            background: #fff;
+            color: #1e293b;
+            border: 3px solid var(--cyan);
+            box-shadow: 0 0 18px rgba(34, 211, 238, 0.4);
+            cursor: pointer;
+        }
+        .overlay-buttons { display: flex; flex-direction: column; gap: 0.9rem; width: 100%; max-width: 380px; }
+
+        /* --- Mensaje flotante --- */
+        #feedback {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-family: var(--retro);
+            font-size: 1.1rem;
+            line-height: 1.5;
+            text-align: center;
+            max-width: 90vw;
+            padding: 1rem 1.4rem;
+            border-radius: 14px;
+            border: 3px solid rgba(255, 255, 255, 0.85);
+            color: #fff;
+            text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35);
+            z-index: 1200;
+            pointer-events: none;
+            opacity: 0;
+        }
+        #feedback.good { background: linear-gradient(135deg, #22c55e, #15803d); box-shadow: 0 0 30px rgba(34, 197, 94, 0.7); }
+        #feedback.bad  { background: linear-gradient(135deg, #ef4444, #991b1b); box-shadow: 0 0 30px rgba(239, 68, 68, 0.7); }
+        #feedback.show { animation: fbPop 0.9s ease-out forwards; }
+        @keyframes fbPop {
+            0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+            15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+            30%  { transform: translate(-50%, -50%) scale(1); }
+            75%  { opacity: 1; }
+            100% { opacity: 0; transform: translate(-50%, -75%) scale(1); }
+        }
+
+        /* --- Tabla de referencia --- */
+        #reference-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.94);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1100;
+            overflow-y: auto;
+            padding: 20px;
+        }
+        #reference-content {
+            background: #f8fafc;
+            color: var(--ink);
+            border-radius: 20px;
+            padding: 2rem;
+            width: 95%;
+            max-width: 1000px;
+            max-height: 95vh;
+            overflow-y: auto;
+            box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.5), 0 20px 50px rgba(0, 0, 0, 0.7);
+            position: relative;
+        }
+        .ref-title {
+            font-family: var(--retro);
+            font-size: 1.05rem;
+            line-height: 1.6;
+            color: #4338ca;
+            text-align: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 4px solid var(--cyan);
+        }
+        .aa-reference-card {
+            width: 100%;
+            max-width: 180px;
+            min-height: 180px;
+            height: auto;
+            display: flex;
+            flex-direction: column;
+            cursor: default;
+            transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+            border-radius: 12px;
+            position: relative;
+            z-index: 10;
+            margin: 0 auto;
+        }
+        .aa-reference-card:hover {
+            z-index: 100;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+            transform: scale(1.05);
+        }
+        .info-menu {
+            position: absolute;
+            top: 50%;
+            left: 100%;
+            transform: translateY(-50%);
+            margin-left: 10px;
+            padding: 12px;
+            width: 250px;
+            background-color: #1e1b4b;
+            color: white;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s, visibility 0.3s;
+            z-index: 2000;
+            border: 1px solid var(--violet);
+        }
+        .aa-reference-card:hover .info-menu { opacity: 1; visibility: visible; }
+        .info-menu.flip-left { left: auto; right: 100%; margin-left: 0; margin-right: 10px; }
+        .info-menu strong { color: #a5f3fc; margin-right: 8px; }
+        .info-menu .title { font-weight: 700; font-size: 1rem; margin-bottom: 6px; }
+        .info-menu p { margin: 4px 0; font-size: 0.85rem; line-height: 1.3; }
+        .aa-reference-card .ref-text { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-family: 'Inter', sans-serif; font-weight: 700; font-size: 0.85rem; line-height: 1.2; margin: 6px 0; width: 100%; overflow-wrap: break-word; hyphens: manual; }
+        .aa-reference-card .content {
+            border: 2px solid rgba(15, 23, 42, 0.2);
+            border-radius: 12px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            width: 100%;
+            flex: 1;
+            min-height: 100%;
+        }
+
+        /* --- Pie de página --- */
+        #footer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 3px;
+            text-align: center;
+            font-size: 0.75rem;
+            color: #94a3b8;
+            background: rgba(2, 6, 23, 0.8);
+            border-top: 1px solid rgba(148, 163, 184, 0.2);
+            z-index: 40;
+        }
+
+        /* --- Responsive --- */
+        @media (max-width: 768px) {
+            #game-container {
+                padding: 0.5rem;
+                padding-bottom: 1.8rem;
+                gap: 0.5rem;
+            }
+            #top-bar { padding: 0.35rem 0.5rem; border-radius: 12px; gap: 0.35rem; }
+            .stats { gap: 0.3rem; }
+            .stat { min-width: 0; padding: 0.2rem 0.45rem; border-radius: 9px; }
+            .stat-label { font-size: 0.55rem; }
+            .stat-value { font-size: 0.68rem; margin-top: 3px; }
+            .controls { gap: 0.3rem; }
+            .btn-small { padding: 0.3rem 0.6rem; font-size: 0.78rem; }
+            .btn-icon { width: 32px; height: 32px; font-size: 0.95rem; }
+            #categories-grid { gap: 0.35rem; }
+            .category-box { height: 72px; padding: 0.2rem; border-radius: 12px; }
+            .category-name { font-size: 0.66rem; line-height: 1.1; }
+            .category-emoji { font-size: 1.5rem; }
+            .aa-card { width: 105px; height: 125px; border-width: 2px; padding: 5px; border-radius: 10px; }
+            .type-pill { font-size: 0.52rem; padding: 1px 5px; }
+            .aa-card .type-icon { font-size: 1.5rem; }
+            .aa-card .aa-fullname { font-size: 0.66rem; padding: 2px; }
+            #overlay-main-content { padding: 1.2rem; }
+            #overlay-message { font-size: 0.92rem; margin-bottom: 1rem; }
+            .title-microbes span { font-size: 1.6rem; }
+            .btn-primary { font-size: 0.85rem; padding: 0.9rem; }
+            #feedback { font-size: 0.75rem; padding: 0.7rem 0.9rem; }
+            #footer { font-size: 0.55rem; padding: 2px; }
+
+            #reference-content { padding: 1rem; }
+            .ref-title { font-size: 0.75rem; }
+            .aa-reference-card { max-width: 160px; min-height: 150px; }
+            .aa-reference-card .ref-text { font-size: 0.72rem; }
+            .info-menu {
+                left: 0;
+                top: 100%;
+                transform: none;
+                margin-top: 10px;
+                width: 100%;
+                max-width: none;
+                margin-left: 0;
+                font-size: 0.75rem;
+                padding: 8px 10px;
+            }
+            .info-menu .title { font-size: 0.85rem; margin-bottom: 4px; }
+            .info-menu p { margin: 2px 0; }
+            .info-menu strong { margin-right: 4px; }
+        }
+
+        @media (max-width: 380px) {
+            .stat-label { font-size: 0.48rem; }
+            .stat-value { font-size: 0.58rem; }
+            .category-box { height: 62px; padding: 0.15rem; }
+            .category-name { font-size: 0.56rem; }
+            .category-emoji { font-size: 1.2rem; }
+            .aa-card { width: 90px; height: 110px; }
+            .type-pill { font-size: 0.46rem; }
+            .aa-card .type-icon { font-size: 1.25rem; }
+            .aa-card .aa-fullname { font-size: 0.6rem; }
+            #feedback { font-size: 0.62rem; }
+            .info-menu { font-size: 0.68rem; padding: 6px 8px; }
+            .info-menu .title { font-size: 0.75rem; }
+        }
+    </style>
+</head>
+<body class="p-4">
+
+<!-- Fondo decorativo con microorganismos flotando -->
+<div id="bg-microbes" aria-hidden="true"></div>
+
+<div id="game-container">
+
+    <!-- 1. Marcador, temporizador y botones -->
+    <div id="top-bar">
+        <div class="stats">
+            <div class="stat"><span class="stat-label">⭐ Puntos</span><span id="score" class="stat-value">0</span></div>
+            <div class="stat" id="timer-stat"><span class="stat-label">⏱ Tiempo</span><span id="timer" class="stat-value">30s</span></div>
+            <div class="stat"><span class="stat-label">🔥 Racha</span><span id="streak" class="stat-value">0</span></div>
+            <div class="stat"><span class="stat-label">🏆 Máxima</span><span id="max-streak" class="stat-value">0</span></div>
+        </div>
+        <div class="controls">
+            <button id="music-button" class="btn btn-icon" title="Activar/desactivar música">🎵</button>
+            <button id="pause-button" class="btn btn-small btn-grey" style="display: none;">Pausar</button>
+            <button id="restart-button" class="btn btn-small btn-red" style="display: none;">Reiniciar</button>
+        </div>
+    </div>
+
+    <!-- 2. Área de caída (campo de microscopio) -->
+    <div id="drop-area"></div>
+
+    <!-- 3. Casillas de producto -->
+    <div id="categories-grid">
+        <div id="Lacteos" class="category-box" data-category="Lacteos" data-label="Productos lácteos">
+            <span class="category-emoji">🥛</span><span class="category-name">Productos lácteos</span>
+        </div>
+        <div id="Cerveza" class="category-box" data-category="Cerveza" data-label="Cerveza">
+            <span class="category-emoji">🍺</span><span class="category-name">Cerveza</span>
+        </div>
+        <div id="Vino" class="category-box" data-category="Vino" data-label="Vino">
+            <span class="category-emoji">🍷</span><span class="category-name">Vino</span>
+        </div>
+        <div id="Aceitunas" class="category-box" data-category="Aceitunas" data-label="Aceitunas">
+            <span class="category-emoji">🫒</span><span class="category-name">Aceitunas</span>
+        </div>
+        <div id="Proteina" class="category-box" data-category="Proteina" data-label="Proteína microbiana">
+            <span class="category-emoji">🧫</span><span class="category-name">Proteína microbiana</span>
+        </div>
+    </div>
+
+    <!-- 4. Overlay de inicio / pausa / fin -->
+    <div id="overlay">
+        <div id="overlay-main-content">
+            <div class="title-microbes" aria-hidden="true"><span>🦠</span><span>🫧</span><span>🍄</span><span>🧫</span><span>🌀</span></div>
+            <h1 id="overlay-title">Clasificador de Microorganismos</h1>
+
+            <p id="overlay-message"></p>
+
+            <div id="difficulty-selection">
+                <label for="difficulty">Selecciona dificultad</label>
+                <select id="difficulty">
+                    <option value="easy">Fácil</option>
+                    <option value="medium">Normal</option>
+                    <option value="hard">Difícil</option>
+                </select>
+            </div>
+
+            <div class="overlay-buttons">
+                <button id="start-button" class="btn btn-primary">¡Comenzar!</button>
+                <button id="reference-button" class="btn btn-secondary">📖 Tabla de Referencia (Ayuda)</button>
+                <button id="music-button-overlay" class="btn btn-secondary">🎵 Música: Sí</button>
+                <a href="../" class="btn btn-secondary" style="text-decoration: none; display: block;">🏠 Volver a BIOGAMING</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Mensaje flotante -->
+    <div id="feedback"></div>
+
+    <!-- 6. Modal de la tabla de referencia -->
+    <div id="reference-overlay" style="display: none;">
+        <div id="reference-content">
+            <h2 class="ref-title">Tabla de Referencia: Microorganismos en la Industria Alimentaria</h2>
+            <p class="text-center text-slate-600 mb-8">
+                Pasa el ratón (o toca) sobre cualquier carta para ver qué papel cumple en ese producto.
+            </p>
+            <div id="amino-acid-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 gap-6 justify-center">
+                <!-- Cartas de referencia -->
+            </div>
+            <button id="close-reference-button" class="btn btn-red btn-small mt-8 w-full" style="padding: 0.7rem; font-size: 1.1rem; border-radius: 999px;">
+                Cerrar y Volver
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<!-- 7. Pie de página -->
+<div id="footer">
+    <p>MICROCARD v1.0 J. Giner Lamia con licencia <span class="font-semibold">CC</span> 2026 proyecto BIOGAMING-US</p>
+</div>
+
+<script type="module">
+    // --- Configuración y Datos del Juego ---
+
+    const soundVolume = 0.2;
+    const dbVolume = Tone.gainToDb(soundVolume);
+
+    const GAME_DURATION = 30;
+
+    // DATOS DE LOS MICROORGANISMOS (colores pastel ÚNICOS por producto)
+    // Estos colores SÓLO se usan para la Tabla de Referencia.
+    const COLOR_LACTEOS = '#bae6fd';   // Azul pastel
+    const COLOR_CERVEZA = '#fed7aa';   // Naranja pastel
+    const COLOR_VINO = '#fecdd3';      // Rosa/granate pastel
+    const COLOR_ACEITUNAS = '#d9f99d'; // Verde oliva pastel
+    const COLOR_PROTEINA = '#99f6e4';  // Turquesa pastel
+
+    const CATEGORY_INFO = {
+        Lacteos:   { label: 'Productos lácteos',   emoji: '🥛', color: COLOR_LACTEOS },
+        Cerveza:   { label: 'Cerveza',             emoji: '🍺', color: COLOR_CERVEZA },
+        Vino:      { label: 'Vino',                emoji: '🍷', color: COLOR_VINO },
+        Aceitunas: { label: 'Aceitunas',           emoji: '🫒', color: COLOR_ACEITUNAS },
+        Proteina:  { label: 'Proteína microbiana', emoji: '🧫', color: COLOR_PROTEINA },
+    };
+
+    // Tipo de microorganismo (pista visual en modo Fácil)
+    const TYPE_INFO = {
+        bacteria:      { label: 'Bacteria',          icon: '🦠' },
+        levadura:      { label: 'Levadura',          icon: '🫧' },
+        hongo:         { label: 'Hongo filamentoso', icon: '🍄' },
+        cianobacteria: { label: 'Cianobacteria',     icon: '🌀' },
+    };
+
+    const ELEMENTS = [
+        // Productos lácteos
+        { name: '<i>Streptococcus thermophilus</i>', category: 'Lacteos', type: 'bacteria',
+          info: 'Bacteria láctica termófila del cultivo iniciador del yogur y de quesos de pasta cocida. Acidifica rápidamente la leche y crece en protocooperación con <i>L. bulgaricus</i>.' },
+        { name: '<i>L. delbrueckii</i> subsp. <i>bulgaricus</i>', category: 'Lacteos', type: 'bacteria',
+          info: 'Lactobacilo termófilo del yogur. Su actividad proteolítica libera péptidos que estimulan a <i>S. thermophilus</i> y produce acetaldehído, aroma típico del yogur.' },
+        { name: '<i>Lactococcus lactis</i>', category: 'Lacteos', type: 'bacteria',
+          info: 'Bacteria láctica mesófila, principal cultivo iniciador de quesos frescos y madurados, mantequilla y leches fermentadas. Productora de la bacteriocina nisina.' },
+        { name: '<i>Lactobacillus helveticus</i>', category: 'Lacteos', type: 'bacteria',
+          info: 'Lactobacilo termófilo muy proteolítico usado en quesos suizos e italianos (Emmental, Grana) y en leches fermentadas; acelera la maduración y reduce el amargor.' },
+        // Cerveza
+        { name: '<i>Saccharomyces pastorianus</i>', category: 'Cerveza', type: 'levadura',
+          info: 'Levadura de baja fermentación empleada en las cervezas tipo lager. Es un híbrido natural entre <i>S. cerevisiae</i> y <i>S. eubayanus</i>.' },
+        { name: '<i>Saccharomyces eubayanus</i>', category: 'Cerveza', type: 'levadura',
+          info: 'Levadura criotolerante descubierta en la Patagonia; es el progenitor silvestre que aporta la tolerancia al frío a la levadura lager. Se usa en cervezas de nuevo estilo.' },
+        { name: '<i>Bacillus licheniformis</i>', category: 'Cerveza', type: 'bacteria',
+          info: 'Fuente industrial de α-amilasa termoestable, empleada para licuar el almidón de los adjuntos (maíz, arroz) durante la maceración del mosto.' },
+        { name: '<i>Trichoderma reesei</i>', category: 'Cerveza', type: 'hongo',
+          info: 'Hongo productor de β-glucanasas y celulasas que degradan los β-glucanos de la cebada, reduciendo la viscosidad del mosto y facilitando la filtración.' },
+        // Vino
+        { name: '<i>Oenococcus oeni</i>', category: 'Vino', type: 'bacteria',
+          info: 'Bacteria láctica acidotolerante responsable de la fermentación maloláctica: transforma el ácido málico en láctico, suavizando la acidez del vino.' },
+        { name: '<i>Kloeckera apiculata</i>', category: 'Vino', type: 'levadura',
+          info: 'Levadura apiculada (forma anamorfa de <i>Hanseniaspora uvarum</i>) predominante en el mosto al inicio de la fermentación espontánea; aporta ésteres aromáticos.' },
+        { name: '<i>Hanseniaspora</i>', category: 'Vino', type: 'levadura',
+          info: 'Género de levaduras no-<i>Saccharomyces</i> presentes en la uva y en las primeras fases de la fermentación alcohólica; poco tolerantes al etanol.' },
+        { name: '<i>Brettanomyces</i>', category: 'Vino', type: 'levadura',
+          info: 'Levadura alterante del vino (sobre todo en barrica) que produce fenoles volátiles como el 4-etilfenol, con aromas a "cuadra" o "sudor de caballo".' },
+        // Aceitunas
+        { name: '<i>Lactobacillus plantarum</i>', category: 'Aceitunas', type: 'bacteria',
+          info: 'Principal bacteria láctica de la fermentación de la aceituna de mesa (estilo sevillano o español); acidifica la salmuera y garantiza la conservación.' },
+        { name: '<i>Lactobacillus brevis</i>', category: 'Aceitunas', type: 'bacteria',
+          info: 'Lactobacilo heterofermentativo presente en la salmuera de aceitunas; produce ácido láctico, ácido acético, etanol y CO₂.' },
+        { name: '<i>Leuconostoc mesenteroides</i>', category: 'Aceitunas', type: 'bacteria',
+          info: 'Bacteria láctica heterofermentativa que domina las fases iniciales de la fermentación, bajando el pH antes de que se impongan los lactobacilos.' },
+        { name: '<i>Pichia membranifaciens</i>', category: 'Aceitunas', type: 'levadura',
+          info: 'Levadura formadora de película en la superficie de la salmuera. Puede consumir ácido láctico y elevar el pH, por lo que se asocia a alteraciones.' },
+        // Proteína microbiana
+        { name: '<i>Spirulina</i>', category: 'Proteina', type: 'cianobacteria',
+          info: 'Cianobacteria (<i>Arthrospira platensis</i>) fotosintética con más del 60 % de proteína en peso seco; se comercializa como complemento alimenticio.' },
+        { name: '<i>Methylophilus methylotrophus</i>', category: 'Proteina', type: 'bacteria',
+          info: 'Bacteria metilotrófica cultivada en metanol a gran escala para producir proteína unicelular (SCP) destinada a piensos ("Pruteen").' },
+        { name: '<i>Fusarium</i>', category: 'Proteina', type: 'hongo',
+          info: '<i>Fusarium venenatum</i> es el hongo filamentoso con el que se produce la micoproteína, empleada como sustituto de la carne.' },
+        { name: '<i>Candida</i>', category: 'Proteina', type: 'levadura',
+          info: 'Levaduras como <i>Candida utilis</i> (levadura torula) se cultivan sobre subproductos (melazas, lejías sulfíticas) para obtener proteína unicelular para alimentación.' },
+    ];
+
+    const INTRO_MESSAGE = 'Clasifica cada microorganismo arrastrándolo al producto en cuya elaboración participa. Ganas 1 punto por acierto, y 1 punto extra por cada múltiplo de 3 que alcances en tu <span class="font-bold text-pink-400">Racha</span>. Pierdes 1 punto si fallas o se cae el microorganismo.';
+
+    // --- Variables del Juego ---
+    let score = 0;
+    let timeLeft = GAME_DURATION;
+    let streak = 0;
+    let currentDifficulty = 'easy';
+    let maxStreak = 0;
+    let gameInterval;
+    let dropInterval;
+    let spawnerInterval;
+    let lastTime = 0;
+    let isGameRunning = false;
+    let isGamePaused = false;
+    let isReferenceOpen = false;
+
+    let lastSpawnPositionX = -1;
+
+    const BASE_DROP_SPEED = 60;
+    let currentDropSpeed = BASE_DROP_SPEED;
+
+    const DIFFICULTY_SETTINGS = {
+        'easy': 0.9,
+        'medium': 1.8,
+        'hard': 2.6
+    };
+
+    let dragState = {
+        isDragging: false,
+        card: null,
+        offsetX: 0,
+        offsetY: 0,
+    };
+
+    // --- Audio: efectos (Tone.js) ---
+    let successSynth;
+    let crashFailSynth;
+    let mismatchSynth;
+
+    function initAudio() {
+        Tone.Destination.volume.value = dbVolume;
+
+        successSynth = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.005, decay: 0.2, sustain: 0.0, release: 0.3 }
+        }).toDestination();
+
+        crashFailSynth = new Tone.FMSynth({
+            harmonicity: 3.0,
+            modulationIndex: 10,
+            envelope: { attack: 0.01, decay: 0.2, sustain: 0.1, release: 0.2 },
+            modulationEnvelope: { attack: 0.1, decay: 0.2, sustain: 0, release: 0.05 }
+        }).toDestination();
+
+        mismatchSynth = new Tone.Synth({
+            oscillator: { type: "square" },
+            envelope: { attack: 0.01, decay: 0.1, sustain: 0.0, release: 0.2 }
+        }).toDestination();
+    }
+
+    function playSuccessSound() {
+        if (successSynth) {
+            const now = Tone.now();
+            successSynth.triggerAttackRelease("C6", "32n", now);
+            successSynth.triggerAttackRelease("E6", "32n", now + 0.05);
+            successSynth.triggerAttackRelease("G6", "16n", now + 0.1);
+        }
+    }
+
+    function playMismatchSound() {
+        if (mismatchSynth) {
+            const now = Tone.now();
+            mismatchSynth.triggerAttackRelease("D5", "32n", now);
+            mismatchSynth.triggerAttackRelease("C4", "16n", now + 0.1);
+        }
+    }
+
+    function playCrashSound() {
+        if (crashFailSynth) {
+            crashFailSynth.triggerAttackRelease("D4", "0.2");
+        }
+    }
+
+    function playEndJingle() {
+        if (!successSynth) return;
+        const now = Tone.now() + 0.1;
+        ["G5", "E5", "C5", "G5", "C6"].forEach((n, i) => {
+            successSynth.triggerAttackRelease(n, i === 4 ? "8n" : "16n", now + i * 0.12);
+        });
+    }
+
+    // --- Audio: música de fondo chiptune (volumen bajo) ---
+    // Volumen de la música respecto a los efectos (en dB). Más negativo = más bajo.
+    const MUSIC_VOLUME_DB = -12;
+    const MUSIC_BPM = { easy: 128, medium: 142, hard: 156 };
+
+    // Melodía de 8 compases (corcheas). null = silencio.
+    const LEAD_NOTES = [
+        // Frase A: C - Am - F - G
+        "C5", "E5", "G5", "E5", "C6", null, "G5", null,
+        "A4", "C5", "E5", "C5", "A5", null, "E5", null,
+        "F4", "A4", "C5", "A4", "F5", "E5", "D5", "C5",
+        "B4", "D5", "G5", "D5", "B4", null, "G4", null,
+        // Frase B: C - Am - F - G
+        "E5", null, "E5", "G5", "C6", null, "B5", "A5",
+        "A5", null, "E5", null, "C5", "D5", "E5", null,
+        "F5", "E5", "D5", "C5", "A4", null, "C5", "D5",
+        "D5", null, "B4", null, "G4", "A4", "B4", "D5",
+    ];
+    const BASS_ROOTS = [["C3", "C4"], ["A2", "A3"], ["F2", "F3"], ["G2", "G3"]];
+    const BASS_NOTES = [];
+    for (let rep = 0; rep < 2; rep++) {
+        BASS_ROOTS.forEach(([lo, hi]) => BASS_NOTES.push(lo, lo, hi, lo, lo, lo, hi, lo));
+    }
+
+    let musicBus = null;
+    let musicEnabled = true;
+    try { musicEnabled = localStorage.getItem('microcard-music') !== 'off'; } catch (e) {}
+
+    function initMusic() {
+        musicBus = new Tone.Volume(MUSIC_VOLUME_DB).toDestination();
+        musicBus.mute = !musicEnabled;
+
+        const lead = new Tone.Synth({
+            oscillator: { type: "square" },
+            envelope: { attack: 0.005, decay: 0.1, sustain: 0.25, release: 0.08 },
+            volume: -8
+        }).connect(musicBus);
+
+        const bass = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: { attack: 0.005, decay: 0.15, sustain: 0.4, release: 0.1 },
+            volume: -2
+        }).connect(musicBus);
+
+        const hat = new Tone.NoiseSynth({
+            noise: { type: "white" },
+            envelope: { attack: 0.001, decay: 0.04, sustain: 0 },
+            volume: -24
+        }).connect(musicBus);
+
+        new Tone.Sequence((time, note) => {
+            if (note) lead.triggerAttackRelease(note, "16n", time);
+        }, LEAD_NOTES, "8n").start(0);
+
+        new Tone.Sequence((time, note) => {
+            if (note) bass.triggerAttackRelease(note, "16n", time);
+        }, BASS_NOTES, "8n").start(0);
+
+        new Tone.Sequence((time, hit) => {
+            if (hit) hat.triggerAttackRelease("32n", time);
+        }, [0, 1, 0, 1, 0, 1, 0, 1], "8n").start(0);
+    }
+
+    function startMusic() {
+        if (!musicBus) initMusic();
+        Tone.Transport.stop();
+        Tone.Transport.position = 0;
+        Tone.Transport.bpm.value = MUSIC_BPM[currentDifficulty] || 140;
+        Tone.Transport.start("+0.05");
+    }
+    function pauseMusic()  { Tone.Transport.pause(); }
+    function resumeMusic() { Tone.Transport.start("+0.02"); }
+    function stopMusic()   { Tone.Transport.stop(); }
+    function hurryMusic()  {
+        const bpm = MUSIC_BPM[currentDifficulty] || 140;
+        Tone.Transport.bpm.rampTo(bpm * 1.2, 1);
+    }
+
+    function setMusicEnabled(on) {
+        musicEnabled = on;
+        try { localStorage.setItem('microcard-music', on ? 'on' : 'off'); } catch (e) {}
+        if (musicBus) musicBus.mute = !on;
+        musicButton.textContent = on ? '🎵' : '🔇';
+        musicButton.classList.toggle('off', !on);
+        musicButtonOverlay.textContent = on ? '🎵 Música: Sí' : '🔇 Música: No';
+        musicButtonOverlay.classList.toggle('off', !on);
+    }
+
+    // --- Referencias del DOM ---
+    const dropArea = document.getElementById('drop-area');
+    const scoreDisplay = document.getElementById('score');
+    const timerDisplay = document.getElementById('timer');
+    const timerStat = document.getElementById('timer-stat');
+    const overlay = document.getElementById('overlay');
+    const overlayMainContent = document.getElementById('overlay-main-content');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayMessage = document.getElementById('overlay-message');
+    const startButton = document.getElementById('start-button');
+    const difficultySelect = document.getElementById('difficulty');
+    const categoryBoxes = Array.from(document.querySelectorAll('.category-box'));
+    const feedbackEl = document.getElementById('feedback');
+    const pauseButton = document.getElementById('pause-button');
+    const restartButton = document.getElementById('restart-button');
+    const streakDisplay = document.getElementById('streak');
+    const maxStreakDisplay = document.getElementById('max-streak');
+    const difficultySelectionDiv = document.getElementById('difficulty-selection');
+    const referenceButton = document.getElementById('reference-button');
+    const referenceOverlay = document.getElementById('reference-overlay');
+    const referenceCardsGrid = document.getElementById('amino-acid-cards-grid');
+    const closeReferenceButton = document.getElementById('close-reference-button');
+    const musicButton = document.getElementById('music-button');
+    const musicButtonOverlay = document.getElementById('music-button-overlay');
+
+    // --- Fondo animado ---
+    function buildBackground() {
+        const bg = document.getElementById('bg-microbes');
+        const colors = ['#22d3ee', '#a78bfa', '#f472b6', '#a3e635', '#fbbf24', '#2dd4bf'];
+        for (let i = 0; i < 16; i++) {
+            const m = document.createElement('div');
+            m.className = 'microbe';
+            const color = colors[i % colors.length];
+            const isRod = Math.random() < 0.5;
+            const w = isRod ? 60 + Math.random() * 70 : 22 + Math.random() * 40;
+            const h = isRod ? 20 + Math.random() * 16 : w;
+            m.style.width = `${w}px`;
+            m.style.height = `${h}px`;
+            m.style.left = `${Math.random() * 100}%`;
+            m.style.top = `${Math.random() * 100}%`;
+            m.style.background = `radial-gradient(circle at 30% 30%, rgba(255,255,255,0.8), ${color} 45%)`;
+            m.style.boxShadow = `0 0 25px ${color}`;
+            m.style.setProperty('--mx', `${(Math.random() - 0.5) * 160}px`);
+            m.style.setProperty('--my', `${(Math.random() - 0.5) * 160}px`);
+            const duration = 22 + Math.random() * 25;
+            m.style.animationDuration = `${duration}s`;
+            m.style.animationDelay = `-${Math.random() * duration}s`;
+            bg.appendChild(m);
+        }
+    }
+
+    // --- Funciones de Utilidad y UI ---
+
+    function showFeedback(text, isPositive) {
+        feedbackEl.textContent = text;
+        feedbackEl.className = '';
+        void feedbackEl.offsetWidth; // reinicia la animación
+        feedbackEl.className = `show ${isPositive ? 'good' : 'bad'}`;
+    }
+
+    function bump(el) {
+        el.classList.remove('bump');
+        void el.offsetWidth;
+        el.classList.add('bump');
+    }
+
+    function flashBox(box, isPositive) {
+        const className = isPositive ? 'box-flash-success' : 'box-flash-error';
+        box.classList.add(className);
+        setTimeout(() => box.classList.remove(className), 300);
+    }
+
+    function burst(box, color) {
+        const r = box.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        for (let i = 0; i < 14; i++) {
+            const p = document.createElement('div');
+            p.className = 'particle';
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 40 + Math.random() * 70;
+            p.style.left = `${cx}px`;
+            p.style.top = `${cy}px`;
+            p.style.background = i % 3 === 0 ? '#ffffff' : color;
+            p.style.boxShadow = `0 0 8px ${color}`;
+            p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+            p.style.setProperty('--dy', `${Math.sin(angle) * dist - 30}px`);
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 750);
+        }
+    }
+
+    // Carta para el JUEGO (fondo neutro: no revela el producto)
+    function createAminoAcidCard(element) {
+        const card = document.createElement('div');
+        card.className = 'aa-card';
+        card.setAttribute('data-category', element.category);
+        card.style.top = '0px';
+
+        const type = TYPE_INFO[element.type];
+        // En Fácil se muestra el tipo de microorganismo como pista.
+        const header = (currentDifficulty === 'easy')
+            ? `<div class="type-pill t-${element.type}">${type.label}</div>`
+            : '';
+        const footer = (currentDifficulty === 'easy')
+            ? `<div class="type-icon">${type.icon}</div>`
+            : '';
+
+        card.innerHTML = `
+            ${header}
+            <div class="aa-fullname"><span>${element.name}</span></div>
+            ${footer}
+        `;
+
+        card.addEventListener('mousedown', startDrag);
+        card.addEventListener('touchstart', startDrag);
+
+        return card;
+    }
+
+    // Carta para la REFERENCIA (sí lleva color)
+    function createReferenceCard(element) {
+        const cardWrapper = document.createElement('div');
+        cardWrapper.className = 'aa-reference-card';
+        const cat = CATEGORY_INFO[element.category];
+        const type = TYPE_INFO[element.type];
+
+        cardWrapper.style.backgroundColor = cat.color;
+
+        const menuContent = `
+            <div class="title">${element.name}</div>
+            <p><strong>Producto:</strong> <span class="value">${cat.emoji} ${cat.label}</span></p>
+            <p><strong>Tipo:</strong> <span class="value">${type.icon} ${type.label}</span></p>
+            <p>${element.info}</p>
+        `;
+
+        cardWrapper.innerHTML = `
+            <div class="content">
+                <div class="name font-bold text-xs" style="color: #334155; border-bottom: 1px solid #334155; padding-bottom: 2px; width: 100%; text-align: center;">${cat.emoji} ${cat.label}</div>
+                <div class="ref-text" style="color: #0f172a;"><span>${element.name}</span></div>
+                <div class="text-2xl">${type.icon}</div>
+            </div>
+            <div class="info-menu">
+                ${menuContent}
+            </div>
+        `;
+
+        cardWrapper.addEventListener('mouseenter', () => {
+            const menu = cardWrapper.querySelector('.info-menu');
+            if (!menu) return;
+
+            if (window.innerWidth <= 768) {
+                menu.classList.remove('flip-left');
+                return;
+            }
+
+            // El límite es el recuadro de la tabla (recorta lo que sobresale), no la ventana.
+            const container = document.getElementById('reference-content');
+            const limitRight = container ? container.getBoundingClientRect().right : window.innerWidth;
+            const cardRect = cardWrapper.getBoundingClientRect();
+            const menuWidth = menu.offsetWidth || 250;
+            const wouldOverflow = (cardRect.right + 10 + menuWidth) > limitRight;
+            menu.classList.toggle('flip-left', wouldOverflow);
+        });
+
+        return cardWrapper;
+    }
+
+    function buildReferenceTable() {
+        if (referenceCardsGrid.children.length === 0) {
+            ELEMENTS.forEach(el => referenceCardsGrid.appendChild(createReferenceCard(el)));
+        }
+    }
+
+    // --- Lógica del Juego ---
+
+    function spawnAminoAcid() {
+        if (!isGameRunning || isGamePaused) return;
+
+        const element = ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
+        const newCard = createAminoAcidCard(element);
+        // Se añade primero para medir su ancho REAL (cambia con el CSS responsive).
+        dropArea.appendChild(newCard);
+        const cardWidth = newCard.offsetWidth || 150;
+        const minOffset = 20;
+        const maxLeft = Math.max(0, dropArea.clientWidth - cardWidth);
+
+        let newX;
+
+        if (lastSpawnPositionX === -1) {
+            newX = Math.random() * maxLeft;
+        } else {
+            const forbiddenStart = Math.max(0, lastSpawnPositionX - cardWidth - minOffset);
+            const forbiddenEnd = Math.min(maxLeft, lastSpawnPositionX + cardWidth + minOffset);
+
+            const range1Size = forbiddenStart;
+            const range2Start = forbiddenEnd;
+            const range2Size = Math.max(0, maxLeft - range2Start);
+            const totalAvailableSpace = range1Size + range2Size;
+
+            if (totalAvailableSpace > 0) {
+                const randomPoint = Math.random() * totalAvailableSpace;
+                newX = randomPoint < range1Size ? randomPoint : range2Start + (randomPoint - range1Size);
+            } else {
+                newX = Math.random() * maxLeft;
+            }
+        }
+
+        newX = Math.max(0, Math.min(newX, maxLeft));
+        newCard.style.left = `${newX}px`;
+        lastSpawnPositionX = newX;
+    }
+
+    function checkCardDrop(card) {
+        const cardY = parseFloat(card.style.top);
+        const hitZone = dropArea.clientHeight - card.clientHeight;
+
+        if (cardY >= hitZone) {
+            updateScore(false, '¡Se cayó!');
+            card.remove();
+            return true;
+        }
+        return false;
+    }
+
+    function updateScore(success, feedbackText) {
+        const BASE_POINTS = 1;
+
+        if (success) {
+            streak++;
+            maxStreak = Math.max(maxStreak, streak);
+            maxStreakDisplay.textContent = maxStreak;
+
+            const streakBonus = Math.floor(streak / 3);
+            const pointsEarned = BASE_POINTS + streakBonus;
+            score += pointsEarned;
+
+            const bonusText = streakBonus > 0 ? ` (+${streakBonus} Bonus)` : ``;
+            showFeedback(`+${pointsEarned} ¡Correcto!${bonusText}`, true);
+            playSuccessSound();
+        } else {
+            streak = 0;
+            score = Math.max(0, score - 1);
+            showFeedback(`-1 (${feedbackText})`, false);
+
+            if (feedbackText === '¡Se cayó!') {
+                playCrashSound();
+            } else {
+                playMismatchSound();
+            }
+        }
+
+        scoreDisplay.textContent = score;
+        streakDisplay.textContent = streak;
+        bump(scoreDisplay);
+        bump(streakDisplay);
+    }
+
+    function updateGame(timestamp) {
+        if (!isGameRunning || isGamePaused || isReferenceOpen) {
+            lastTime = timestamp;
+            dropInterval = requestAnimationFrame(updateGame);
+            return;
+        }
+
+        const deltaTime = (timestamp - lastTime) / 1000;
+        lastTime = timestamp;
+
+        dropArea.querySelectorAll('.aa-card:not(.dragging)').forEach(card => {
+            const currentY = parseFloat(card.style.top);
+            card.style.top = `${currentY + currentDropSpeed * deltaTime}px`;
+            checkCardDrop(card);
+        });
+
+        dropInterval = requestAnimationFrame(updateGame);
+    }
+
+    // --- Arrastrar y soltar ---
+
+    function getPointerPosition(e) {
+        if (e.touches && e.touches.length) {
+            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
+    }
+
+    function startDrag(e) {
+        if (!isGameRunning || isGamePaused || isReferenceOpen) return;
+        e.preventDefault();
+
+        const card = e.currentTarget;
+        if (dragState.isDragging) return;
+
+        const pos = getPointerPosition(e);
+        const rect = card.getBoundingClientRect();
+
+        dragState.isDragging = true;
+        dragState.card = card;
+        dragState.offsetX = pos.x - rect.left;
+        dragState.offsetY = pos.y - rect.top;
+        dragState.pointerX = pos.x;
+        dragState.pointerY = pos.y;
+
+        card.classList.add('dragging');
+        card.style.position = 'fixed';
+        card.style.left = `${pos.x - dragState.offsetX}px`;
+        card.style.top = `${pos.y - dragState.offsetY}px`;
+
+        document.addEventListener('mousemove', onDrag);
+        document.addEventListener('touchmove', onDrag, { passive: false });
+        document.addEventListener('mouseup', endDrag);
+        document.addEventListener('touchend', endDrag);
+    }
+
+    function onDrag(e) {
+        if (!dragState.isDragging || !dragState.card) return;
+        e.preventDefault();
+
+        const card = dragState.card;
+        const pos = getPointerPosition(e);
+
+        dragState.pointerX = pos.x;
+        dragState.pointerY = pos.y;
+
+        card.style.left = `${pos.x - dragState.offsetX}px`;
+        card.style.top = `${pos.y - dragState.offsetY}px`;
+
+        // Resalta la casilla que hay bajo el puntero
+        const target = checkDropTarget(card);
+        categoryBoxes.forEach(b => b.classList.toggle('drop-hover', b === target));
+    }
+
+    function endDrag() {
+        if (!dragState.isDragging || !dragState.card) return;
+
+        const card = dragState.card;
+        const targetBox = checkDropTarget(card);
+        categoryBoxes.forEach(b => b.classList.remove('drop-hover'));
+
+        card.classList.remove('dragging');
+        card.style.position = 'absolute';
+
+        document.removeEventListener('mousemove', onDrag);
+        document.removeEventListener('touchmove', onDrag);
+        document.removeEventListener('mouseup', endDrag);
+        document.removeEventListener('touchend', endDrag);
+
+        if (targetBox) {
+            const correctCategory = card.getAttribute('data-category');
+            const droppedCategory = targetBox.getAttribute('data-category');
+
+            if (correctCategory === droppedCategory) {
+                updateScore(true, 'Clasificado');
+                flashBox(targetBox, true);
+                burst(targetBox, CATEGORY_INFO[correctCategory].color);
+            } else {
+                updateScore(false, `Error. Era ${CATEGORY_INFO[correctCategory].label}`);
+                flashBox(targetBox, false);
+            }
+            card.remove();
+        } else {
+            const dropAreaRect = dropArea.getBoundingClientRect();
+            card.style.left = `${parseFloat(card.style.left) - dropAreaRect.left}px`;
+            card.style.top = `${parseFloat(card.style.top) - dropAreaRect.top}px`;
+            checkCardDrop(card);
+        }
+
+        dragState.isDragging = false;
+        dragState.card = null;
+    }
+
+    function checkDropTarget(card) {
+        const x = dragState.pointerX;
+        const y = dragState.pointerY;
+        if (x === undefined || y === undefined) return null;
+
+        // Se "mira a través" de la carta para saber qué casilla hay bajo el puntero.
+        const previousPointerEvents = card.style.pointerEvents;
+        card.style.pointerEvents = 'none';
+        const elementBelow = document.elementFromPoint(x, y);
+        card.style.pointerEvents = previousPointerEvents;
+
+        return elementBelow ? elementBelow.closest('.category-box') : null;
+    }
+
+    // --- Control del juego ---
+
+    function resetGame() {
+        score = 0;
+        timeLeft = GAME_DURATION;
+        streak = 0;
+        maxStreak = 0;
+        isGameRunning = false;
+        isGamePaused = false;
+        lastSpawnPositionX = -1;
+        currentDropSpeed = BASE_DROP_SPEED;
+
+        scoreDisplay.textContent = '0';
+        timerDisplay.textContent = `${GAME_DURATION}s`;
+        timerStat.classList.remove('low');
+        streakDisplay.textContent = '0';
+        maxStreakDisplay.textContent = '0';
+        dropArea.innerHTML = '';
+
+        overlayMainContent.style.display = 'flex';
+        overlay.style.display = 'flex';
+
+        overlayTitle.textContent = 'Clasificador de Microorganismos';
+        overlayMessage.innerHTML = INTRO_MESSAGE;
+        startButton.textContent = '¡Comenzar!';
+        pauseButton.textContent = 'Pausar';
+
+        difficultySelectionDiv.style.display = 'flex';
+        referenceButton.style.display = 'block';
+
+        pauseButton.style.display = 'none';
+        restartButton.style.display = 'none';
+
+        if (gameInterval) clearInterval(gameInterval);
+        if (dropInterval) cancelAnimationFrame(dropInterval);
+        if (spawnerInterval) clearInterval(spawnerInterval);
+        if (musicBus) stopMusic();
+    }
+
+    function startGame() {
+        resetGame();
+
+        if (Tone.context.state !== 'running') {
+            Tone.start();
+        }
+        if (!successSynth) {
+            initAudio();
+        }
+
+        currentDifficulty = difficultySelect.value;
+        currentDropSpeed = BASE_DROP_SPEED * DIFFICULTY_SETTINGS[currentDifficulty];
+
+        isGameRunning = true;
+        overlay.style.display = 'none';
+        pauseButton.style.display = 'block';
+        restartButton.style.display = 'block';
+
+        difficultySelectionDiv.style.display = 'none';
+        referenceButton.style.display = 'none';
+
+        startMusic();
+
+        gameInterval = setInterval(() => {
+            if (!isGamePaused) {
+                timeLeft--;
+                timerDisplay.textContent = `${timeLeft}s`;
+                timerStat.classList.toggle('low', timeLeft <= 10);
+                if (timeLeft === 10) hurryMusic();
+
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }
+        }, 1000);
+
+        spawnAminoAcid();
+        spawnerInterval = setInterval(() => {
+            if (!isGamePaused) spawnAminoAcid();
+        }, 2000);
+
+        lastTime = performance.now();
+        dropInterval = requestAnimationFrame(updateGame);
+    }
+
+    function endGame() {
+        if (!isGameRunning) return;
+
+        isGameRunning = false;
+        if (gameInterval) clearInterval(gameInterval);
+        if (dropInterval) cancelAnimationFrame(dropInterval);
+        if (spawnerInterval) clearInterval(spawnerInterval);
+        stopMusic();
+        playEndJingle();
+        timerStat.classList.remove('low');
+
+        overlayTitle.textContent = '¡Juego Terminado!';
+        overlayMessage.innerHTML = `Tu puntuación final es: <span class="text-cyan-300 font-bold">${score}</span> puntos.<br>La racha máxima alcanzada fue de <span class="text-violet-300 font-bold">${maxStreak}</span> aciertos.`;
+        startButton.textContent = 'Jugar de Nuevo';
+
+        overlayMainContent.style.display = 'flex';
+        overlay.style.display = 'flex';
+
+        pauseButton.style.display = 'none';
+        difficultySelectionDiv.style.display = 'flex';
+        referenceButton.style.display = 'block';
+    }
+
+    function togglePause() {
+        if (!isGameRunning) return;
+
+        isGamePaused = !isGamePaused;
+
+        if (isGamePaused) {
+            pauseMusic();
+            pauseButton.textContent = 'Reanudar';
+            overlayTitle.textContent = 'Juego Pausado';
+            overlayMessage.textContent = 'Haz clic en Reanudar para continuar la clasificación.';
+            startButton.textContent = 'Reanudar';
+
+            overlayMainContent.style.display = 'flex';
+            overlay.style.display = 'flex';
+
+            difficultySelectionDiv.style.display = 'none';
+            referenceButton.style.display = 'block';
+        } else {
+            resumeMusic();
+            pauseButton.textContent = 'Pausar';
+            overlay.style.display = 'none';
+            lastTime = performance.now();
+            if (!dropInterval) {
+                dropInterval = requestAnimationFrame(updateGame);
+            }
+        }
+    }
+
+    // --- Modal de referencia ---
+
+    function showReferenceModal() {
+        buildReferenceTable();
+        isReferenceOpen = true;
+        overlay.style.display = 'none';
+        referenceOverlay.style.display = 'flex';
+        if (isGameRunning && !isGamePaused) {
+            togglePause();
+        }
+    }
+
+    function hideReferenceModal() {
+        isReferenceOpen = false;
+        referenceOverlay.style.display = 'none';
+        overlay.style.display = 'flex';
+    }
+
+    // --- Eventos ---
+
+    startButton.addEventListener('click', () => {
+        if (isGameRunning && isGamePaused) {
+            togglePause();
+        } else {
+            startGame();
+        }
+    });
+
+    pauseButton.addEventListener('click', togglePause);
+    restartButton.addEventListener('click', resetGame);
+    referenceButton.addEventListener('click', showReferenceModal);
+    closeReferenceButton.addEventListener('click', hideReferenceModal);
+    musicButton.addEventListener('click', () => setMusicEnabled(!musicEnabled));
+    musicButtonOverlay.addEventListener('click', () => setMusicEnabled(!musicEnabled));
+
+    // Inicialización
+    buildBackground();
+    setMusicEnabled(musicEnabled);
+    resetGame();
+
+</script>
+</body>
+</html>
